@@ -58,6 +58,11 @@ class ProcessInspector:
                 target.seek(0)
                 return target.read()
 
+    def vector_page(self, data: bytes, page: int) -> list | None:
+        if not data.startswith(b"%PDF-"):
+            return None
+        return json.loads(self._invoke(data, page, -1))
+
     def inspect(self, data: bytes) -> FileInfo:
         mime, pages = json.loads(self._invoke(data, -1, 0))
         return FileInfo(mime=mime, pages=pages)

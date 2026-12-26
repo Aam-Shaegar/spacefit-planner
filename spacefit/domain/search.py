@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from spacefit.domain.model import (
     FurnitureRevision,
@@ -77,24 +77,58 @@ class PixelLine(Value):
     start: tuple[float, float]
     end: tuple[float, float]
     confidence: float = Field(ge=0, le=1)
+    kind: Literal["wall", "dimension", "door", "window", "unknown"] = "unknown"
+    wall_id: Identifier | None = None
+    hinge: Literal["start", "end"] | None = None
 
 
 class Label(Value):
     id: Identifier
     text: Name
     center: tuple[float, float]
-    line_ids: tuple[Identifier, ...]
+    line_ids: tuple[Identifier, ...] = Field(max_length=8)
     confidence: float = Field(ge=0, le=1)
     unit: Literal["mm", "cm", "m"] | None = None
 
 
 class Extraction(Value):
-    width_px: int = Field(gt=0)
-    height_px: int = Field(gt=0)
-    lines: tuple[PixelLine, ...]
-    openings: tuple[PixelLine, ...]
-    labels: tuple[Label, ...]
-    rooms: tuple[tuple[tuple[float, float], ...], ...] = ()
+    width_px: int = Field(gt=0, le=4096)
+    height_px: int = Field(gt=0, le=4096)
+    lines: tuple[PixelLine, ...] = Field(max_length=512)
+    openings: tuple[PixelLine, ...] = Field(max_length=128)
+    labels: tuple[Label, ...] = Field(max_length=128)
+    rooms: tuple[tuple[tuple[float, float], ...], ...] = Field(default=(), max_length=32)
+    transitions: tuple[tuple[int, int, Identifier], ...] = Field(default=(), max_length=128)
+    perspective: bool = False
     version: Name
     method: Name
-    warnings: tuple[str, ...] = ()
+    warnings: tuple[Name, ...] = Field(default=(), max_length=64)
+
+    @model_validator(mode="after")
+    def references(self) -> Self:
+        segments = self.lines + self.openings
+        keys = {line.id for line in self.lines}
+        if len({s.id for s in segments}) != len(segments) or len(
+            {v.id for v in self.labels}
+        ) != len(self.labels):
+            raise ValueError("Повтор объекта")
+        if any(set(label.line_ids) - keys for label in self.labels):
+            raise ValueError("Подпись указывает на неизвестную линию")
+        if any(line.wall_id and line.wall_id not in keys for line in self.openings):
+            raise ValueError("Проём указывает на неизвестную стену")
+        if any(line.start == line.end for line in segments):
+            raise ValueError("Пустой отрезок")
+        if any(not 4 <= len(room) <= 128 or room[0] != room[-1] for room in self.rooms):
+            raise ValueError("Проверьте контуры")
+        points = [p for line in segments for p in (line.start, line.end)]
+        points.extend(label.center for label in self.labels)
+        points.extend(point for room in self.rooms for point in room)
+        if any(not 0 <= x <= self.width_px or not 0 <= y <= self.height_px for x, y in points):
+            raise ValueError("Координата вне изображения")
+        openings = {line.id for line in self.openings}
+        if any(
+            not 0 <= a < b < len(self.rooms) or key not in openings
+            for a, b, key in self.transitions
+        ):
+            raise ValueError("Недопустимый переход")
+        return self

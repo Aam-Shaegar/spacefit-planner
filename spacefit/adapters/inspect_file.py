@@ -24,6 +24,49 @@ def check_size(width: float, height: float) -> None:
         raise ValueError("size")
 
 
+def vector(data: bytes, page: int) -> bytes:
+    import re
+
+    from pdfminer.high_level import extract_pages
+    from pdfminer.layout import LAParams, LTContainer, LTCurve, LTTextLine
+    from pdfminer.pdfparser import PDFSyntaxError
+
+    shapes = []
+    labels = []
+    try:
+        sheet = next(
+            extract_pages(
+                io.BytesIO(data), page_numbers=[page], laparams=LAParams(detect_vertical=True)
+            )
+        )
+    except (StopIteration, PDFSyntaxError):
+        return b"null"
+    pending = list(sheet)
+    count = 0
+    while pending:
+        part = pending.pop()
+        if isinstance(part, LTTextLine):
+            text = part.get_text().strip().replace(" ", "")
+            match = re.fullmatch(r"(\d{1,5}(?:[.,]\d{1,3})?)(?:mm|cm|m|мм|см|м)?", text, re.I)
+            if match:
+                labels.append(
+                    (match[1], (part.x0 + part.x1) / 2, sheet.height - (part.y0 + part.y1) / 2)
+                )
+        elif isinstance(part, LTCurve):
+            points = [(x, sheet.height - y) for x, y in part.pts]
+            count += len(points)
+            if count > 30000:
+                return b"null"
+            shapes.append((points, max(0, part.linewidth or 0), bool(part.fill)))
+        elif isinstance(part, LTContainer):
+            pending.extend(part)
+        if len(pending) > 50000 or len(labels) > 4096:
+            return b"null"
+    if len(shapes) < 3:
+        return b"null"
+    return json.dumps([sheet.width, sheet.height, shapes, labels], allow_nan=False).encode()
+
+
 def run(data: bytes, page: int, edge: int) -> bytes:
     import pypdfium2 as pdf
     from PIL import Image, ImageOps
@@ -43,6 +86,8 @@ def run(data: bytes, page: int, edge: int) -> bytes:
                 ).encode()
             if page >= len(document):
                 raise ValueError("page")
+            if edge == -1:
+                return vector(data, page)
             sheet = document[page]
             raster = sheet.render(scale=edge / max(sizes[page]))
             image = raster.to_pil().copy()

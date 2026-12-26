@@ -40,7 +40,7 @@ jobs:
       - run: uv sync --locked --all-extras
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync ruff check .
-      - run: uv run --no-sync mypy spacefit
+      - run: uv run --no-sync mypy spacefit recognition training
       - run: uv run --no-sync pytest -q
   browser-build:
     runs-on: ubuntu-24.04

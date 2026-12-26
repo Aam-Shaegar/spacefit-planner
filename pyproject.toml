@@ -32,12 +32,17 @@ inference = [
   "pdfminer-six>=20250506",
   "pillow>=11.3,<13",
   "numpy>=2.2,<3",
-  "opencv-python-headless>=4.11,<5"
+  "opencv-python-headless>=4.11,<5",
+  "psutil>=7.0,<8"
 ]
 train = [
   "numpy>=2.2,<3",
   "pillow>=11.3,<13",
-  "opencv-python-headless>=4.11,<5"
+  "opencv-python-headless>=4.11,<5",
+  "reportlab>=4.4,<5",
+  "pypdfium2>=4.30,<6",
+  "pdfminer-six>=20250506",
+  "psutil>=7.0,<8"
 ]
 
 [dependency-groups]
