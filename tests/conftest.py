@@ -55,3 +55,39 @@ def db(schema):
 @pytest.fixture
 def scope():
     return Scope(org="north", project="same", actor="alice")
+
+
+@pytest.fixture
+def live(schema):
+    import socket
+    import threading
+    import time
+
+    import httpx
+    import uvicorn
+
+    from spacefit.bootstrap import application
+    from spacefit.config import Settings
+    from spacefit.repository.seed import seed
+
+    migrate(schema)
+    database = Database(schema)
+    seed(database, 1)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        settings = Settings(schema, f"http://127.0.0.1:{sock.getsockname()[1]}", "north")
+        app = application(database, settings)
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 8
+            while not server.started and time.monotonic() < deadline and thread.is_alive():
+                time.sleep(0.01)
+            assert server.started
+            with httpx.Client(base_url=settings.origin, trust_env=False) as client:
+                yield client, database, settings
+        finally:
+            server.should_exit = True
+            thread.join(4)
+            database.close()

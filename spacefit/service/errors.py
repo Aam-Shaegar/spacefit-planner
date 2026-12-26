@@ -20,3 +20,7 @@ class Conflict(Exception):
     def __init__(self, current: str | None):
         super().__init__("Версия изменилась. Сохраните изменения как копию.")
         self.current = current
+
+
+class Unauthenticated(Exception):
+    pass

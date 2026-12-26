@@ -1,0 +1,136 @@
+from collections.abc import Callable
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from spacefit.domain.model import FurnitureRevision, Identifier
+from spacefit.domain.search import Scope, SearchQuery
+from spacefit.domain.views import Progress, SessionInfo, Snapshot, Started
+from spacefit.service.errors import (
+    BadInput,
+    Conflict,
+    Forbidden,
+    Missing,
+    Unauthenticated,
+    Unavailable,
+)
+from spacefit.service.identity import authorize
+from spacefit.transport.context import Services, editable, project, session
+
+
+def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
+    app = FastAPI(title="SpaceFit", version="1.0.0", docs_url=None, redoc_url=None)
+    app.state.services = services
+    app.state.origin = origin
+    app.state.secure = origin.startswith("https://")
+
+    @app.middleware("http")
+    async def policies(request: Request, call_next):
+        if (
+            request.method not in {"GET", "HEAD", "OPTIONS"}
+            and request.headers.get("origin", origin) != origin
+        ):
+            return JSONResponse({"detail": "Запрос с чужого сайта отклонён"}, status_code=403)
+        if request.headers.get("sec-fetch-site") == "cross-site" and request.method != "GET":
+            return JSONResponse({"detail": "Недопустимый источник"}, status_code=403)
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'",
+        )
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError):
+        problems = [
+            {"field": ".".join(str(item) for item in err["loc"]), "code": err["type"]}
+            for err in exc.errors()
+        ]
+        return JSONResponse(
+            {"detail": "Проверьте значения полей", "errors": problems}, status_code=422
+        )
+
+    async def rejected(request: Request, exc: Exception):
+        data: dict = {"detail": str(exc)}
+        if isinstance(exc, Conflict):
+            data["current"] = exc.current
+        if isinstance(exc, BadInput):
+            data["errors"] = [{"field": exc.field}]
+        return JSONResponse(data, status_code=errors[type(exc)])
+
+    errors = {
+        BadInput: 422,
+        Conflict: 409,
+        Forbidden: 403,
+        Missing: 404,
+        Unauthenticated: 401,
+        Unavailable: 503,
+    }
+    for fault in errors:
+        app.add_exception_handler(fault, rejected)
+
+    @app.get("/health/live")
+    def live() -> dict[str, bool]:
+        return {"live": True}
+
+    @app.get("/health/ready")
+    def readiness() -> dict[str, bool]:
+        if not ready():
+            raise Unavailable("База ещё не готова")
+        return {"ready": True}
+
+    @app.post("/api/v1/session")
+    def start_session(
+        request: Request, response: Response, organization: Identifier | None = None
+    ) -> SessionInfo:
+        token, info = services.identity.open(request.cookies.get("sf_session"), organization)
+        response.set_cookie(
+            "sf_session",
+            token,
+            max_age=86400,
+            httponly=True,
+            secure=app.state.secure,
+            samesite="lax",
+        )
+        return info
+
+    @app.delete("/api/v1/session", status_code=204)
+    def end_session(request: Request, response: Response) -> None:
+        services.identity.sign_out(request.cookies.get("sf_session"))
+        response.delete_cookie("sf_session")
+
+    @app.post("/api/v1/furniture", status_code=201)
+    def furniture(body: FurnitureRevision, scope: Annotated[Scope, Depends(editable)]) -> Started:
+        return services.searches.save(scope, body)
+
+    @app.post("/api/v1/searches", status_code=202)
+    def search(
+        body: SearchQuery,
+        request: Request,
+        key: Annotated[
+            str,
+            Header(
+                alias="Idempotency-Key", min_length=1, max_length=100, pattern="^[a-zA-Z0-9._-]+$"
+            ),
+        ],
+        info: Annotated[SessionInfo, Depends(session)],
+    ) -> Started:
+        scope = authorize(info, request.headers.get("X-Project-Id"), write=True)
+        return services.searches.start(scope, body, key, info.widget_complex)
+
+    @app.get("/api/v1/searches/{identifier}")
+    def progress(identifier: Identifier, scope: Annotated[Scope, Depends(project)]) -> Progress:
+        return services.searches.progress(scope, identifier)
+
+    @app.get("/api/v1/layouts/{identifier}")
+    def layout(identifier: Identifier, scope: Annotated[Scope, Depends(project)]) -> Snapshot:
+        return services.searches.layout(scope, identifier)
+
+    return app

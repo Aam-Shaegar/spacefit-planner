@@ -1,0 +1,90 @@
+from datetime import UTC, datetime
+from hashlib import sha256
+
+from spacefit.domain.search import Scope
+from spacefit.domain.views import ProjectInfo, SessionInfo
+from spacefit.example import home
+from spacefit.repository.db import Connection, Database, audit, json_value, uid
+from spacefit.service.errors import Missing
+
+
+def fingerprint(value: str) -> str:
+    return sha256(value.encode()).hexdigest()
+
+
+def create_project(conn: Connection, org: str, actor: str, name: str, guest: bool) -> Scope:
+    scope = Scope(org=org, project=uid(), actor=actor)
+    args = (org, scope.project, actor)
+    conn.execute(
+        """INSERT INTO projects(org,id,owner_id,name,kind,expires_at)
+        VALUES(%s,%s,%s,%s,'private',CASE WHEN %s THEN now()+interval '24 hours' END)""",
+        (*args, name, guest),
+    )
+    conn.execute(
+        "INSERT INTO project_access(org,project,actor,role) VALUES(%s,%s,%s,'owner')", args
+    )
+    starter = home()
+    conn.execute(
+        "INSERT INTO furniture(org,project,author,id,body) VALUES(%s,%s,%s,%s,%s)",
+        (*args, starter.id, json_value(starter)),
+    )
+    audit(conn, scope, "project.create", scope.project)
+    return scope
+
+
+def session_info(conn: Connection, token: str) -> SessionInfo | None:
+    row = conn.execute(
+        """SELECT s.actor,s.org,s.elevated_until,s.widget_complex,p.email,r.role,o.name,
+        o.theme,o.catalog_revision FROM sessions s JOIN people p ON p.id=s.actor
+        JOIN organizations o ON o.id=s.org
+        LEFT JOIN org_roles r ON r.org=s.org AND r.actor=s.actor
+        WHERE s.digest=%s AND s.expires_at>now() AND o.enabled""",
+        (fingerprint(token),),
+    ).fetchone()
+    if not row:
+        return None
+    projects = conn.execute(
+        """SELECT p.id,p.name,a.role,p.expires_at FROM projects p
+           JOIN project_access a ON (a.org,a.project)=(p.org,p.id)
+           WHERE a.actor=%s AND a.org=%s AND p.kind='private'
+           AND (p.expires_at IS NULL OR p.expires_at>now()) ORDER BY p.created_at DESC""",
+        (row["actor"], row["org"]),
+    ).fetchall()
+    until = row.pop("elevated_until")
+    return SessionInfo(
+        **row,
+        projects=tuple(ProjectInfo.model_validate(p) for p in projects),
+        elevated=bool(until and until > datetime.now(UTC)),
+    )
+
+
+class PgIdentity:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def resolve(self, token: str) -> SessionInfo | None:
+        with self.db.transaction() as conn:
+            return session_info(conn, token)
+
+    def guest(self, org: str, token: str, complex_id: str | None = None) -> SessionInfo:
+        with self.db.transaction() as conn:
+            if not conn.execute(
+                "SELECT id FROM organizations WHERE id=%s AND enabled", (org,)
+            ).fetchone():
+                raise Missing("Каталог не подключён")
+            actor = uid()
+            conn.execute("INSERT INTO people(id) VALUES(%s)", (actor,))
+            create_project(conn, org, actor, "Мой проект", True)
+            conn.execute(
+                """INSERT INTO sessions(digest,org,actor,expires_at,widget_complex)
+                VALUES(%s,%s,%s,now()+interval '24 hours',%s)""",
+                (fingerprint(token), org, actor, complex_id),
+            )
+            info = session_info(conn, token)
+            if info is None:
+                raise Missing("Не удалось создать сессию")
+            return info
+
+    def revoke(self, token: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute("DELETE FROM sessions WHERE digest=%s", (fingerprint(token),))

@@ -1,0 +1,74 @@
+from datetime import datetime
+from typing import Literal
+
+from spacefit.domain.model import (
+    FurnitureRevision,
+    Identifier,
+    Layout,
+    PlanRevision,
+    RouteRequirement,
+    Status,
+    Value,
+    Violation,
+    Width,
+)
+from spacefit.domain.search import Unit, Versions
+
+
+class ProjectInfo(Value):
+    id: Identifier
+    name: str
+    role: Literal["owner", "editor", "viewer"]
+    expires_at: datetime | None = None
+
+
+class SessionInfo(Value):
+    actor: Identifier
+    org: Identifier
+    name: str
+    catalog_revision: Identifier
+    projects: tuple[ProjectInfo, ...]
+    email: str | None = None
+    role: Literal["admin", "editor", "sales"] | None = None
+    elevated: bool = False
+    widget_complex: Identifier | None = None
+    theme: dict = {}
+    credits: int = 0
+
+
+class Started(Value):
+    id: Identifier
+
+
+class SearchCard(Value):
+    plan_revision: Identifier
+    unit_ids: tuple[Identifier, ...]
+    units: tuple[Unit, ...]
+    status: Status
+    layout_id: Identifier
+    clearance_mm: Width | None
+    versions: Versions
+    title: str
+    area: float
+    violations: tuple[Violation, ...]
+
+
+class Progress(Value):
+    id: Identifier
+    state: Literal["pending", "running", "failed", "complete", "cancelled"]
+    checked: int
+    total: int
+    results: tuple[SearchCard, ...]
+    error: str | None = None
+
+
+class Snapshot(Layout):
+    id: Identifier
+    versions: Versions
+    plan: PlanRevision
+    furniture: FurnitureRevision
+    route: RouteRequirement
+    stale: bool
+    created_at: datetime
+    units: tuple[Unit, ...]
+    search_id: Identifier

@@ -9,3 +9,21 @@
 ## Среда Python
 
 Установите uv 0.14.0, выполните `uv sync --frozen --all-extras` и `uv run --no-sync pytest -q`. Для проверки примера только по сечению подойдёт `uv run --no-sync pytest -q tests/test_model.py`. [Словарь](docs/domain.md) содержит формулы и смысл ограничений, [проверки](docs/testing.md) перечисляют критерии.
+
+## Запуск API
+
+Для изолированной базы PostgreSQL 18 в пустом окружении используйте уже настроенную аутентификацию PostgreSQL и отдельную роль разработки. Параметр host и роль берутся из переменных PGHOST и PGUSER. Выполните в корне после синхронизации Python.
+
+```sh
+source .venv/bin/activate
+createdb spacefit_dev
+export SPACEFIT_DATABASE_URL="dbname=spacefit_dev"
+export SPACEFIT_ORIGIN=http://127.0.0.1:51880
+export SPACEFIT_ENV=development
+export SPACEFIT_ORG=north
+python -m spacefit.cli migrate
+python -m spacefit.cli seed
+python -m spacefit.cli api
+```
+
+Во втором терминале с теми же переменными запустите `python -m spacefit.cli worker`. В третьем выполните `python scripts/smoke.py`. Ожидается verified с 950/900 и needs_measurement с 800/750. Остановите процессы через Ctrl+C. Повторный запуск требует уже существующей БД. [Контракт поиска](docs/api/search.md) и [архитектура](docs/architecture.md) описывают обмен.

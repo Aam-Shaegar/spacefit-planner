@@ -1,0 +1,220 @@
+from shapely import Polygon
+
+from spacefit.domain.model import FurnitureRevision, Layout, PlanRevision
+from spacefit.domain.search import Job, Scope, SearchQuery, Versions
+from spacefit.domain.views import Progress, SearchCard, Snapshot
+from spacefit.repository.catalog import units
+from spacefit.repository.db import Connection, Database, access, audit, json_value, uid
+from spacefit.repository.jobs import enqueue, lock_lease
+from spacefit.service.errors import Conflict, Missing
+
+
+def snapshot(conn: Connection, org: str, project: str, layout_id: str) -> Snapshot:
+    row = conn.execute(
+        """SELECT l.*,p.body AS plan,f.body AS furniture,s.query FROM layouts l
+        JOIN plan_revisions p ON (p.org,p.project,p.id)=(l.org,l.plan_project,l.plan_id)
+        JOIN furniture f ON (f.org,f.project,f.id)=(l.org,l.project,l.furniture_id)
+        JOIN searches s ON (s.org,s.project,s.id)=(l.org,l.project,l.search_id)
+        WHERE l.org=%s AND l.project=%s AND l.id=%s""",
+        (org, project, layout_id),
+    ).fetchone()
+    if not row:
+        raise Missing("Расстановка не найдена")
+    items = units(conn, org, identifiers=row["unit_ids"]) if row["unit_ids"] else ()
+    available = tuple(u for u in items if u.plan_revision == row["plan_id"])
+    return Snapshot(
+        **row["body"],
+        id=layout_id,
+        versions=row["versions"],
+        plan=row["plan"],
+        furniture=row["furniture"],
+        route=row["query"]["route"],
+        units=available,
+        stale=row["stale"] or bool(row["unit_ids"] and not available),
+        created_at=row["created_at"],
+        search_id=row["search_id"],
+    )
+
+
+class PgSearchRepository:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def enqueue(self, scope: Scope, query: SearchQuery, key: str) -> str:
+        with self.db.transaction() as conn:
+            access(conn, scope, True, lock=True)
+            data = query.model_dump(mode="json", by_alias=True)
+            keys = scope.org, scope.project, scope.actor
+            before = conn.execute(
+                "SELECT id,query FROM searches WHERE org=%s AND project=%s AND actor=%s AND request_key=%s",
+                (*keys, key),
+            ).fetchone()
+            if before:
+                if before["query"] != data:
+                    raise Conflict(before["id"])
+                return str(before["id"])
+            tenant = conn.execute(
+                "SELECT catalog_revision FROM organizations WHERE id=%s", (scope.org,)
+            ).fetchone()
+            if not tenant or (
+                not query.plan_revisions and query.catalog_revision != tenant["catalog_revision"]
+            ):
+                raise Conflict(tenant["catalog_revision"] if tenant else None)
+            if not conn.execute(
+                "SELECT 1 FROM furniture WHERE org=%s AND project=%s AND id=%s",
+                (scope.org, scope.project, query.furniture_revision),
+            ).fetchone():
+                raise Missing("Сначала сохраните набор мебели")
+            if query.plan_revisions:
+                plans = conn.execute(
+                    "SELECT id FROM plan_revisions WHERE org=%s AND project=%s AND id=ANY(%s)",
+                    (scope.org, scope.project, list(query.plan_revisions)),
+                ).fetchall()
+                if len(plans) != len(set(query.plan_revisions)):
+                    raise Missing("План недоступен")
+            job = enqueue(conn, scope, "search", data)
+            conn.execute(
+                "INSERT INTO searches(org,project,actor,id,request_key,query) VALUES(%s,%s,%s,%s,%s,%s)",
+                (*keys, job, key, json_value(query)),
+            )
+            audit(conn, scope, "search.start", job)
+            return job
+
+    def furniture(self, scope: Scope, revision: str) -> FurnitureRevision:
+        with self.db.transaction() as conn:
+            access(conn, scope)
+            row = conn.execute(
+                "SELECT body FROM furniture WHERE org=%s AND project=%s AND id=%s",
+                (scope.org, scope.project, revision),
+            ).fetchone()
+            if not row:
+                raise Missing("Набор не найден")
+            return FurnitureRevision.model_validate(row["body"])
+
+    def set_total(self, job: Job, total: int) -> None:
+        with self.db.transaction() as conn:
+            lock_lease(conn, job)
+            conn.execute(
+                "UPDATE searches SET total=%s WHERE org=%s AND project=%s AND id=%s",
+                (total, job.scope.org, job.scope.project, job.id),
+            )
+
+    def cached(self, scope: Scope, digest: str) -> Layout | None:
+        with self.db.transaction() as conn:
+            access(conn, scope)
+            row = conn.execute(
+                """SELECT body FROM layouts WHERE org=%s AND project=%s AND digest=%s
+                AND NOT stale AND body->>'status'<>'unresolved' ORDER BY created_at DESC LIMIT 1""",
+                (scope.org, scope.project, digest),
+            ).fetchone()
+            return Layout.model_validate(row["body"]) if row else None
+
+    def save_result(
+        self, job: Job, layout: Layout, units: tuple[str, ...], versions: Versions, digest: str
+    ) -> None:
+        scope = job.scope
+        owner = "catalog" if units else scope.project
+        with self.db.transaction() as conn:
+            access(conn, scope, True)
+            lock_lease(conn, job)
+            head = conn.execute(
+                """SELECT h.current_id,h.published_id FROM plan_revisions p
+                JOIN plan_heads h USING(org,project,type_id)
+                WHERE p.org=%s AND p.project=%s AND p.id=%s FOR SHARE OF h""",
+                (scope.org, owner, layout.plan_revision),
+            ).fetchone()
+            if not head:
+                raise Missing("Версия не найдена")
+            stale = head["published_id" if units else "current_id"] != layout.plan_revision
+            conn.execute(
+                """INSERT INTO layouts(org,project,id,search_id,plan_project,plan_id,furniture_id,
+                    unit_ids,body,versions,digest,stale) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT(org,project,search_id,plan_id) DO NOTHING""",
+                (
+                    scope.org,
+                    scope.project,
+                    uid(),
+                    job.id,
+                    owner,
+                    layout.plan_revision,
+                    layout.furniture_revision,
+                    list(units),
+                    json_value(layout),
+                    json_value(versions),
+                    digest,
+                    stale,
+                ),
+            )
+            if not stale and layout.status == "verified":
+                conn.execute(
+                    """UPDATE searches SET first_verified=now()
+                    WHERE org=%s AND project=%s AND id=%s AND first_verified IS NULL""",
+                    (scope.org, scope.project, job.id),
+                )
+
+    def progress(self, scope: Scope, identifier: str) -> Progress:
+        with self.db.transaction() as conn:
+            access(conn, scope)
+            keys = scope.org, scope.project, identifier
+            search = conn.execute(
+                """SELECT j.state,j.error_code,s.total,s.query FROM searches s JOIN jobs j USING(org,project,id)
+                WHERE s.org=%s AND s.project=%s AND s.id=%s""",
+                keys,
+            ).fetchone()
+            if not search:
+                raise Missing("Поиск не найден")
+            rows = conn.execute(
+                """SELECT l.id,l.body,l.unit_ids,l.versions,l.stale,p.body AS plan
+                FROM layouts l JOIN plan_revisions p
+                ON (p.org,p.project,p.id)=(l.org,l.plan_project,l.plan_id)
+                WHERE l.org=%s AND l.project=%s AND l.search_id=%s ORDER BY l.created_at,l.id""",
+                keys,
+            ).fetchall()
+            identifiers = [u for row in rows for u in row["unit_ids"]]
+            live = (
+                units(conn, scope.org, SearchQuery.model_validate(search["query"]), identifiers)
+                if identifiers
+                else ()
+            )
+            by_id = {unit.id: unit for unit in live}
+            cards = []
+            for row in rows:
+                if row["stale"]:
+                    continue
+                layout = Layout.model_validate(row["body"])
+                selected = tuple(
+                    by_id[u]
+                    for u in row["unit_ids"]
+                    if u in by_id and by_id[u].plan_revision == layout.plan_revision
+                )
+                if row["unit_ids"] and not selected:
+                    continue
+                plan = PlanRevision.model_validate(row["plan"])
+                area = round(sum(Polygon(room.outline).area for room in plan.rooms) / 1_000_000, 2)
+                cards.append(
+                    SearchCard(
+                        plan_revision=layout.plan_revision,
+                        unit_ids=tuple(u.id for u in selected),
+                        units=selected,
+                        status=layout.status,
+                        layout_id=row["id"],
+                        clearance_mm=layout.clearance_mm,
+                        versions=row["versions"],
+                        title=plan.title,
+                        area=area,
+                        violations=layout.violations,
+                    )
+                )
+            return Progress(
+                id=identifier,
+                state=search["state"],
+                checked=len(rows),
+                total=search["total"],
+                results=tuple(cards),
+                error=search["error_code"],
+            )
+
+    def layout(self, scope: Scope, identifier: str) -> Snapshot:
+        with self.db.transaction() as conn:
+            access(conn, scope)
+            return snapshot(conn, scope.org, scope.project, identifier)
