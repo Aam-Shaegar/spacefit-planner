@@ -22,6 +22,7 @@ api = [
   "pypdfium2>=4.30,<6",
   "pillow>=11.3,<13",
   "ortools>=9.14,<10",
+  "psutil>=7.0,<8",
 ]
 inference = [
   "fastapi>=0.120,<1",

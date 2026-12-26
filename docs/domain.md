@@ -24,3 +24,31 @@
 - **unresolved** допускает углублённый поиск. Истечение времени не доказывает невозможность.
 
 Проверка ограничивается одним уровнем. Высоту, лестницы, занос, правомерность перепланировки и погрешности отделки нужно проверить отдельно.
+
+## Хранение
+
+```mermaid
+erDiagram
+  ORGANIZATIONS ||--o{ PROJECTS : owns
+  PEOPLE ||--o{ PROJECT_ACCESS : participates
+  PROJECTS ||--|{ PROJECT_ACCESS : grants
+  PROJECTS ||--o{ ASSETS : holds
+  PROJECTS ||--o{ FURNITURE : versions
+  PROJECTS ||--o{ PLAN_HEADS : groups
+  PLAN_HEADS ||--|{ PLAN_REVISIONS : tracks
+  ORGANIZATIONS ||--o{ COMPLEXES : owns
+  COMPLEXES ||--o{ BUILDINGS : contains
+  BUILDINGS ||--o{ UNITS : lists
+  PLAN_HEADS ||--o{ UNITS : describes
+  PROJECTS ||--o{ SEARCHES : starts
+  JOBS ||--o| SEARCHES : executes
+  SEARCHES ||--o{ LAYOUTS : returns
+  PLAN_REVISIONS ||--o{ LAYOUTS : checked
+  FURNITURE ||--o{ LAYOUTS : uses
+  LAYOUTS ||--o{ SHARES : grants
+  ORGANIZATIONS ||--o{ EVENTS : dispatches
+```
+
+Первичный ключ большинства объектов включает организацию и проект. Одинаковые номера квартир у разных продавцов допустимы. Внешний ключ расчёта ограничивает версию плана собственным проектом или опубликованным каталогом своей организации. Контакты и данные сессий отделены от геометрии. Для нового чертежа сохраняются автор, источник, номер страницы с нуля и хеш. Выбор последней версии сериализован блокировкой проекта, затем указателя типа. Ошибка в транзакции откатывает и запись аудита.
+
+Удаление частного проекта доступно владельцу. Каскад убирает версии, права, расчёты и ссылки. Задачи и события очищаются в той же транзакции. Задача purge переживает удаление строки проекта, чтобы стереть весь префикс закрытого хранилища. Остаётся техническая запись аудита. Проект каталога не удаляется через это действие.

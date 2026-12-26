@@ -1,0 +1,66 @@
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from time import monotonic
+
+import psutil
+
+from spacefit.domain.assets import FileInfo
+from spacefit.service.errors import BadInput, Unavailable
+
+
+class ProcessInspector:
+    def _invoke(self, data: bytes, page: int, edge: int) -> bytes:
+        command = [
+            sys.executable,
+            "-I",
+            str(Path(__file__).with_name("inspect_file.py")),
+            str(page),
+            str(edge),
+        ]
+        with (
+            tempfile.TemporaryDirectory() as work,
+            tempfile.TemporaryFile(dir=work) as source,
+            tempfile.TemporaryFile(dir=work) as target,
+        ):
+            source.write(data)
+            source.seek(0)
+            deadline = monotonic() + 12
+            with subprocess.Popen(
+                command,
+                stdin=source,
+                stdout=target,
+                stderr=subprocess.DEVNULL,
+                env={"TMPDIR": work},
+                cwd=work,
+            ) as proc:
+                try:
+                    monitor = psutil.Process(proc.pid)
+                    while proc.poll() is None:
+                        if monotonic() > deadline or monitor.memory_info().rss > 768 * 1024**2:
+                            raise Unavailable("Превышен лимит ресурсов при чтении файла")
+                        try:
+                            proc.wait(timeout=0.05)
+                        except subprocess.TimeoutExpired:
+                            continue
+                except psutil.NoSuchProcess:
+                    proc.wait(timeout=1)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                if proc.returncode or not 0 < target.tell() <= 20 * 1024**2:
+                    raise BadInput(
+                        "file",
+                        "Проверьте PDF, PNG или JPEG. До 80 страниц и 24 Мп на страницу, без пароля.",
+                    )
+                target.seek(0)
+                return target.read()
+
+    def inspect(self, data: bytes) -> FileInfo:
+        mime, pages = json.loads(self._invoke(data, -1, 0))
+        return FileInfo(mime=mime, pages=pages)
+
+    def preview(self, data: bytes, page: int, thumb: bool) -> bytes:
+        return self._invoke(data, page, 240 if thumb else 2048)
