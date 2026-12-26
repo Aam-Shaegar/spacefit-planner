@@ -208,6 +208,7 @@ class PgSearchRepository:
             return Progress(
                 id=identifier,
                 state=search["state"],
+                query=search["query"],
                 checked=len(rows),
                 total=search["total"],
                 results=tuple(cards),

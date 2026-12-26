@@ -27,3 +27,7 @@ python -m spacefit.cli api
 ```
 
 Во втором терминале с теми же переменными запустите `python -m spacefit.cli worker`. В третьем выполните `python scripts/smoke.py`. Ожидается verified с 950/900 и needs_measurement с 800/750. Остановите процессы через Ctrl+C. Повторный запуск требует уже существующей БД. [Контракт поиска](docs/api/search.md) и [архитектура](docs/architecture.md) описывают обмен.
+
+## Редактор
+
+Нужны Node.js 26.3.1 и npm 11.16.0. В каталоге web выполните `npm ci --ignore-scripts`, затем `npm run check` и `npm run build`. Запустите API после сборки и откройте http://127.0.0.1:51880. Запускайте npm из web, Python из корня проекта. [Инструкция покупателя](docs/user/planner.md) охватывает подбор, замер, загрузку, историю, PDF и права. [Контракт проектов](docs/api/projects.md) описывает вход и работу с файлами. Материалы лицензий зависимостей браузера собираются в web/dist/third-party.txt.

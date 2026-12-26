@@ -43,6 +43,8 @@ def test_sf01_http_queue_result_and_reuse(live):
     status = client.get(endpoint).json()
     assert status["state"] == "complete", status
     assert status["checked"] == status["total"] == len(status["results"]) == 1
+    assert status["query"]["route"] == query()["route"]
+    assert status["query"]["preferences"] == query()["preferences"]
     card = status["results"][0]
     assert card["planRevision"] == "p17-4" and card["unitIds"] == ["a12", "a24"]
     assert card["clearanceMm"] == {"nominal": 950, "lowerBound": 900}

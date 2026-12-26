@@ -12,7 +12,7 @@ from spacefit.domain.model import (
     Violation,
     Width,
 )
-from spacefit.domain.search import Unit, Versions
+from spacefit.domain.search import SearchQuery, Unit, Versions
 
 
 class ProjectInfo(Value):
@@ -56,6 +56,7 @@ class SearchCard(Value):
 class Progress(Value):
     id: Identifier
     state: Literal["pending", "running", "failed", "complete", "cancelled"]
+    query: SearchQuery
     checked: int
     total: int
     results: tuple[SearchCard, ...]
