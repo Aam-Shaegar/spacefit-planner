@@ -44,7 +44,11 @@ class IdentityService:
         target = org or self.tenant
         if token:
             existing = self.repo.resolve(token)
-            if existing and existing.org == target and existing.widget_complex == complex_id:
+            if (
+                existing
+                and existing.org == (org or existing.org)
+                and existing.widget_complex == complex_id
+            ):
                 return token, existing
         token = token_urlsafe(32)
         return token, self.repo.guest(target, token, complex_id)

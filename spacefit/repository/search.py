@@ -36,6 +36,42 @@ def snapshot(conn: Connection, org: str, project: str, layout_id: str) -> Snapsh
     )
 
 
+def recalculate(
+    conn: Connection, org: str, project: str, search_id: str, revision: str
+) -> str | None:
+    original = conn.execute(
+        """SELECT s.query,s.actor,s.replacement_id FROM searches s
+      JOIN projects p ON (p.org,p.id)=(s.org,s.project)
+      JOIN project_access a ON (a.org,a.project,a.actor)=(s.org,s.project,s.actor)
+      WHERE s.org=%s AND s.project=%s AND s.id=%s AND a.role<>'viewer'
+      AND (p.expires_at IS NULL OR p.expires_at>now()) FOR UPDATE OF s""",
+        (org, project, search_id),
+    ).fetchone()
+    if not original or original["replacement_id"]:
+        return None
+    data = {**original["query"], "catalogRevision": revision}
+    scope = Scope(org=org, project=project, actor=original["actor"])
+    identifier = enqueue(conn, scope, "search", data)
+    conn.execute(
+        """INSERT INTO searches(org,project,actor,id,request_key,query)
+       VALUES(%s,%s,%s,%s,%s,%s)""",
+        (
+            org,
+            project,
+            scope.actor,
+            identifier,
+            "refresh-" + uid(),
+            json_value(SearchQuery.model_validate(data)),
+        ),
+    )
+    conn.execute(
+        "UPDATE searches SET replacement_id=%s WHERE org=%s AND project=%s AND id=%s",
+        (identifier, org, project, search_id),
+    )
+    audit(conn, scope, "search.refresh", identifier)
+    return identifier
+
+
 class PgSearchRepository:
     def __init__(self, db: Database):
         self.db = db
@@ -145,6 +181,12 @@ class PgSearchRepository:
                     stale,
                 ),
             )
+            if stale and units:
+                catalog = conn.execute(
+                    "SELECT catalog_revision FROM organizations WHERE id=%s", (scope.org,)
+                ).fetchone()
+                if catalog:
+                    recalculate(conn, scope.org, scope.project, job.id, catalog["catalog_revision"])
             if not stale and layout.status == "verified":
                 conn.execute(
                     """UPDATE searches SET first_verified=now()
@@ -157,7 +199,7 @@ class PgSearchRepository:
             access(conn, scope)
             keys = scope.org, scope.project, identifier
             search = conn.execute(
-                """SELECT j.state,j.error_code,s.total,s.query FROM searches s JOIN jobs j USING(org,project,id)
+                """SELECT j.state,j.error_code,s.total,s.query,s.replacement_id FROM searches s JOIN jobs j USING(org,project,id)
                 WHERE s.org=%s AND s.project=%s AND s.id=%s""",
                 keys,
             ).fetchone()
@@ -209,6 +251,7 @@ class PgSearchRepository:
                 id=identifier,
                 state=search["state"],
                 query=search["query"],
+                replacement_id=search["replacement_id"],
                 checked=len(rows),
                 total=search["total"],
                 results=tuple(cards),

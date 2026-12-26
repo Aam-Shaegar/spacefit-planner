@@ -361,7 +361,8 @@ export function ManualFields({ plan, change }: { plan: Plan; change: (value: Pla
 }
 
 export type ImportProps = {
-  workspace: Workspace
+  workspace: Pick<Workspace, "assets">
+  catalog?: { typeId: string; currentId: string; title: string }
   project: string
   close: () => void
   saved: (id: string) => void
@@ -372,6 +373,7 @@ export type ImportProps = {
 }
 export function PlanImport({
   workspace,
+  catalog,
   project,
   close,
   saved,
@@ -387,8 +389,11 @@ export function PlanImport({
   const [training, allow] = useState(false)
   const [withdrawn, withdraw] = useState(false)
   const input = useImage(project, evidence?.request || reference)
-  const [expected, setExpected] = useState(initial?.id || null)
-  const [plan, change] = useState<Plan>(initial || newRoom())
+  const [expected, setExpected] = useState(catalog?.currentId || initial?.id || null)
+  const [plan, change] = useState<Plan>(
+    () =>
+      initial || { ...newRoom(), ...(catalog ? { typeId: catalog.typeId, title: catalog.title } : {}) },
+  )
   const [confirmed, confirm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -410,7 +415,13 @@ export function PlanImport({
     setBusy(true)
     setError("")
     try {
-      const revision = { ...plan, id: uuid(), checked: false, reviewedBy: null }
+      const revision = {
+        ...plan,
+        typeId: catalog?.typeId || plan.typeId,
+        id: uuid(),
+        checked: false,
+        reviewedBy: null,
+      }
       const body = evidence
         ? {
             plan: revision,
@@ -425,7 +436,12 @@ export function PlanImport({
             confirmed,
             expected,
           }
-      const response = await api<Started>(evidence ? "/reviews" : "/plans", "POST", body, project)
+      const response = await api<Started>(
+        evidence ? "/reviews" : catalog ? "/admin/plans" : "/plans",
+        "POST",
+        body,
+        project,
+      )
       saved(response.id)
     } catch (error) {
       setError(message(error))
@@ -446,7 +462,7 @@ export function PlanImport({
   }
   return (
     <Modal
-      title={editing ? "Размеры и контуры" : "Добавить план"}
+      title={(editing ? "Размеры и контуры" : "Добавить план") + (catalog ? " · " + catalog.typeId : "")}
       onClose={close}
       wide={!!asset || editing}
     >
@@ -560,7 +576,7 @@ export function PlanImport({
                     onChange={(event) => allow(event.target.checked)}
                   />
                   Разрешаю передачу этой версии и рисунка специалистам разметки для обучения моделей.
-                  Публикация запрещена.
+                  {catalog ? "Права на публикацию проверяются отдельно." : "Публикация запрещена."}
                 </label>
                 {initial && evidence.trainingAllowed && !withdrawn && (
                   <button type="button" className="link danger" onClick={revoke}>
@@ -576,9 +592,9 @@ export function PlanImport({
               проверил размеры, двери и препятствия
             </label>
             <button className="primary" disabled={!confirmed || busy}>
-              Сохранить и проверить
+              {catalog ? "Сохранить версию" : "Сохранить и проверить"}
             </button>
-            {conflict && (
+            {conflict && !catalog && (
               <button
                 type="button"
                 className="link"

@@ -4,6 +4,7 @@ from spacefit.domain.search import Job, Scope
 from spacefit.domain.vision import Assignment, ExtractRequest, Recognition, Underlay
 from spacefit.repository.db import Connection, Database, access, audit, json_value
 from spacefit.repository.jobs import enqueue, lock_lease
+from spacefit.repository.staff import staff
 from spacefit.service.errors import Forbidden, Missing
 
 
@@ -132,7 +133,9 @@ class PgVision:
 
     def withdraw(self, scope: Scope, plan_id: str) -> None:
         with self.db.transaction() as conn:
-            if access(conn, scope, True, lock=True) != "owner":
+            if access(conn, scope, True, lock=True) != "owner" and not (
+                scope.project == "catalog" and staff(conn, scope, ("admin",))
+            ):
                 raise Forbidden("Отозвать согласие может владелец")
             keys = scope.org, scope.project, plan_id
             if not conn.execute(
@@ -141,7 +144,7 @@ class PgVision:
             ).fetchone():
                 raise Missing("Версия не найдена")
             conn.execute(
-                "UPDATE annotation_reviews SET state='withdrawn' WHERE org=%s AND project=%s AND plan_id=%s",
+                "UPDATE annotation_reviews SET state='withdrawn',geometry=NULL WHERE org=%s AND project=%s AND plan_id=%s",
                 keys,
             )
             audit(conn, scope, "training.withdraw", plan_id)

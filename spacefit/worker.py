@@ -4,14 +4,20 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Thread
 from time import monotonic
 
+from spacefit.adapters.inspector import ProcessInspector
 from spacefit.adapters.report import Report
 from spacefit.bootstrap import object_store, search_worker, vision_worker
 from spacefit.config import Settings
 from spacefit.domain.search import Job
 from spacefit.repository.db import Database
+from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.jobs import PgQueue
+from spacefit.repository.management import PgManagement
+from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.projects import PgProjects
 from spacefit.repository.search import PgSearchRepository
+from spacefit.service.catalog import CatalogSync
+from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing, Unavailable
 
 
@@ -22,6 +28,10 @@ class Worker:
         self.search = search_worker(db)
         self.store = object_store(settings)
         self.vision = vision_worker(db, settings, self.store) if self.store else None
+        self.catalog = CatalogSync(PgManagement(db), PgPlanRepository(db))
+        self.drawings = (
+            DrawingImport(PgDrawings(db), self.store, ProcessInspector()) if self.store else None
+        )
         self.layouts = PgSearchRepository(db)
         self.projects = PgProjects(db)
         self.report = Report(os.getenv("SPACEFIT_FONT"))
@@ -29,6 +39,13 @@ class Worker:
     def perform(self, job: Job) -> dict:
         if job.kind == "search":
             return self.search.run(job)
+        if job.kind == "resync":
+            return self.catalog.repo.reconcile(job)
+        if job.kind == "import":
+            if job.payload["type"] == "csv":
+                return self.catalog.import_csv(job)
+            if job.payload["type"] == "zip" and self.drawings:
+                return self.drawings.run(job)
         if not self.store:
             raise Unavailable("Не подключено S3")
         if job.kind == "extract" and self.vision:

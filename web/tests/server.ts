@@ -1,0 +1,33 @@
+import { spawn } from "node:child_process"
+import { createInterface } from "node:readline"
+import { once } from "node:events"
+import type { Page } from "@playwright/test"
+
+export async function server() {
+  const child = spawn("python", ["-m", "tests.browser_server"], {
+    cwd: "..",
+    stdio: ["pipe", "pipe", "inherit"],
+  })
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  const read = async () => {
+    const { done, value } = await lines.next()
+    if (done) throw Error("Тестовый сервер недоступен")
+    return value
+  }
+  const info = JSON.parse(await read()) as { origin: string; link: string }
+  return {
+    origin: info.origin,
+    async openAdmin(page: Page) {
+      await page.goto(info.origin + "/#login=" + info.link)
+      await page.getByRole("button", { name: "Кабинет", exact: true }).click()
+      child.stdin.write("code\n")
+      await page.getByLabel("Одноразовый код").fill(await read())
+      await page.getByRole("button", { name: "Подтвердить вход" }).click()
+    },
+    async close() {
+      const exit = once(child, "exit")
+      child.stdin.end()
+      if ((await exit)[0] !== 0) throw Error("Сбой остановки тестового сервера")
+    },
+  }
+}

@@ -9,6 +9,8 @@
 !recognition/**
 !training/
 !training/**
+!examples/
+!examples/stock.csv
 !web/
 !web/index.html
 !web/package.json

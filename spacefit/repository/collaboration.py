@@ -170,7 +170,7 @@ class PgCollaboration(PgProjects):
             access(conn, scope)
             row = conn.execute(
                 """SELECT id,kind,state,error_code AS error,output FROM jobs
-                WHERE org=%s AND project=%s AND id=%s AND kind IN ('extract','export','import')""",
+                WHERE org=%s AND project=%s AND id=%s AND kind IN ('extract','export','import','resync')""",
                 (scope.org, scope.project, identifier),
             ).fetchone()
             if not row:

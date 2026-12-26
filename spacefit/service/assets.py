@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from spacefit.domain.assets import Asset, FileInfo
 from spacefit.domain.search import Scope
+from spacefit.domain.vision import Crop, ExtractRequest
 from spacefit.service.errors import BadInput, Missing
 from spacefit.service.ports import BlobStore
 
@@ -12,6 +13,7 @@ MAX_FILE = 20 * 1024 * 1024
 
 class Inspector(Protocol):
     def inspect(self, data: bytes) -> FileInfo: ...
+    def cropped(self, data: bytes, page: int, crop: Crop) -> bytes: ...
     def preview(self, data: bytes, page: int, thumb: bool) -> bytes: ...
 
 
@@ -49,6 +51,10 @@ class AssetService:
             return asset
         finally:
             self.store.delete(scope, tmp)
+
+    def annotation(self, scope: Scope, request: ExtractRequest) -> bytes:
+        data = self.store.read(scope, "assets/" + request.asset_id)
+        return self.inspector.cropped(data, request.page, request.crop)
 
     def preview(self, scope: Scope, asset_id: str, page: int, thumb: bool) -> bytes:
         asset = self.repository.lookup(scope, asset_id)

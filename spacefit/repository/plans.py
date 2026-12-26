@@ -4,6 +4,7 @@ from spacefit.domain.model import FurnitureRevision, PlanRevision
 from spacefit.domain.search import Scope
 from spacefit.domain.vision import Evidence
 from spacefit.repository.db import Database, access, audit, json_value
+from spacefit.repository.staff import staff
 from spacefit.service.errors import Conflict, Forbidden, Missing
 
 
@@ -41,6 +42,8 @@ class PgPlanRepository:
                 "SELECT current_id FROM plan_heads WHERE org=%s AND project=%s AND type_id=%s FOR UPDATE",
                 keys,
             ).fetchone()
+            if scope.project == "catalog" and not before:
+                raise Missing("Сначала загрузите квартиры этого типа")
             actual = before["current_id"] if before else None
             if actual != expected:
                 raise Conflict(actual)
@@ -78,7 +81,11 @@ class PgPlanRepository:
         conn, scope: Scope, plan_id: str, asset_id: str | None, evidence: Evidence
     ) -> None:
         role = access(conn, scope, True)
-        if evidence.allow_training and role != "owner":
+        if (
+            evidence.allow_training
+            and role != "owner"
+            and not (scope.project == "catalog" and staff(conn, scope, ("admin",)))
+        ):
             raise Forbidden("Только владелец может разрешить обучение")
         authorized = conn.execute(
             """SELECT id FROM recognitions WHERE org=%s AND project=%s AND id=%s

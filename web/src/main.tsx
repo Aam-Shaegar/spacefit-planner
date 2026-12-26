@@ -4,6 +4,7 @@ import "./dialogs.css"
 import { createRoot } from "react-dom/client"
 import { useEffect, useRef, useState } from "react"
 import {
+  Building2,
   ArrowLeft,
   ArrowLeftRight,
   Box,
@@ -23,7 +24,7 @@ import {
   UserRound,
   X,
 } from "lucide-react"
-import { api, download, message, pause, waitJob } from "./api"
+import { api, download, message, pause, waitJob, RequestError } from "./api"
 import {
   draftOf,
   uuid,
@@ -44,9 +45,11 @@ import { SearchResults, ClearanceCard, ApartmentList } from "./SearchResults"
 import { Profile, Projects, Compare, Share } from "./Projects"
 import { PlanImport } from "./PlanImport"
 import { useSource } from "./Source"
+import { Staff } from "./Staff"
 
 type Page = "settings" | "plan" | "results"
 type Dialog =
+  | "staff"
   | "account"
   | "projects"
   | "share"
@@ -262,7 +265,19 @@ function App() {
       await collect(job.id, space, seq, abort.signal)
       if (seq === current.current) attempt.current = null
     } catch (e) {
-      if (!abort.signal.aborted) showError(e)
+      if (
+        !abort.signal.aborted &&
+        e instanceof RequestError &&
+        e.status === 409 &&
+        e.current &&
+        e.current !== user.catalogRevision
+      ) {
+        const latest = await api<Session>(sessionUrl, "POST").catch(() => null)
+        if (latest && latest.catalogRevision !== user.catalogRevision && seq === current.current) {
+          setInfo(latest)
+          setError("Планы в каталоге обновились. Повторите поиск с теми же параметрами.")
+        } else showError(e)
+      } else if (!abort.signal.aborted) showError(e)
     } finally {
       if (seq === current.current) setBusy(false)
     }
@@ -407,6 +422,45 @@ function App() {
     const timer = setTimeout(() => notify(""), 4000)
     return () => clearTimeout(timer)
   }, [news])
+  async function refreshListing() {
+    if (!active?.units.length || busy || shareToken || !project || !writable()) return
+    const seq = current.current
+    const [view, group] = await Promise.all([
+      load(active.id, project, true),
+      api<Progress>("/searches/" + active.searchId, "GET", undefined, project),
+    ])
+    if (seq !== current.current) return
+    setActive((last) => (last?.id === view.id ? view : last))
+    setProgress((last) => (last?.id === group.id ? group : last))
+  }
+  useEffect(() => {
+    if (!active?.units.length || busy || shareToken || modal || !project) return
+    const update = () => {
+      if (!document.hidden) void refreshListing().catch(showError)
+    }
+    document.addEventListener("visibilitychange", update)
+    const timer = setInterval(update, 30000)
+    return () => {
+      document.removeEventListener("visibilitychange", update)
+      clearInterval(timer)
+    }
+  }, [active?.id, active?.units.length, busy, modal, project])
+  async function replacement(id: string) {
+    const seq = ++current.current
+    controller.current?.abort()
+    const abort = new AbortController()
+    controller.current = abort
+    setBusy(true)
+    try {
+      const latest = await api<Session>(sessionUrl, "POST")
+      setInfo(latest)
+      await collect(id, project, seq, abort.signal)
+    } catch (e) {
+      if (!abort.signal.aborted) showError(e)
+    } finally {
+      if (seq === current.current) setBusy(false)
+    }
+  }
   async function exportPDF() {
     if (!active || saving.current) return
     saving.current = true
@@ -463,6 +517,17 @@ function App() {
             </button>
           </nav>
           <div className="top-end">
+            {info?.role && info.role !== "sales" && (
+              <button
+                className="account staff-entry"
+                aria-label="Кабинет"
+                title="Кабинет"
+                onClick={() => open("staff")}
+              >
+                <Building2 size={17} />
+                <span>Кабинет</span>
+              </button>
+            )}
             <IconButton label="Помощь" onClick={() => open("help")}>
               <CircleHelp />
             </IconButton>
@@ -653,7 +718,16 @@ function App() {
                 <FileUp size={17} />
                 Загрузить план
               </button>
-              {previous && active && !dirty && (
+              {progress?.replacementId && active?.stale && !dirty && (
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void replacement(progress.replacementId!)}
+                >
+                  Новый расчёт
+                </button>
+              )}
+              {previous && active && !dirty && !active.stale && (
                 <button className="secondary" onClick={() => void compareWith(previous.id)}>
                   <ArrowLeftRight size={16} />
                   Сравнить версии
@@ -727,6 +801,17 @@ function App() {
                   : draft.furniture.items.filter((i) => i.id !== selected)
             revise({ ...draft, furniture: { ...draft.furniture, items } })
             setSelected("")
+          }}
+        />
+      )}
+      {modal === "staff" && info.role && (
+        <Staff
+          user={info}
+          update={setInfo}
+          close={() => {
+            close()
+            void refreshListing().catch(showError)
+            void refresh().catch(showError)
           }}
         />
       )}

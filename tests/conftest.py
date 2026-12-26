@@ -1,10 +1,6 @@
 import os
-from uuid import uuid4
 
-import psycopg
 import pytest
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
 
 from recognition.network import Weights
 from spacefit.adapters.s3 import S3Store
@@ -15,16 +11,13 @@ from training.train import train
 
 @pytest.fixture
 def schema():
+    from tests.support import isolated
+
     dsn = os.getenv("SPACEFIT_TEST_DSN")
     if not dsn:
         pytest.skip("Требуется SPACEFIT_TEST_DSN для выделенной базы")
-    name = "test_" + uuid4().hex
-    with psycopg.connect(dsn, autocommit=True) as conn:
-        conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(name)))
-        try:
-            yield make_conninfo(dsn, options=f"-csearch_path={name}")
-        finally:
-            conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(name)))
+    with isolated(dsn) as name:
+        yield name
 
 
 @pytest.fixture
@@ -141,3 +134,39 @@ def local_server():
                 thread.join(4)
 
     return server_for
+
+
+@pytest.fixture
+def operator(request, monkeypatch):
+    import json
+    from secrets import token_urlsafe
+
+    import pyotp
+
+    from spacefit.domain.views import SessionInfo
+    from spacefit.repository.accounts import PgAccounts
+    from spacefit.repository.staff import grant
+
+    key = pyotp.random_base32()
+    monkeypatch.setenv("SPACEFIT_TOTP_KEYS", json.dumps({"north/operator": key}))
+    client, db, settings = request.getfixturevalue("live")
+    info = client.post("/api/v1/session").raise_for_status().json()
+    assert client.get("/api/v1/admin").status_code == 403
+    email = "operator@example.com"
+    with db.transaction() as conn:
+        conn.execute(
+            "INSERT INTO people(id,email,verified_at) VALUES('operator',%s,now())", (email,)
+        )
+    link = token_urlsafe(32)
+    PgAccounts(db).issue(SessionInfo.model_validate(info), link, email)
+    assert (
+        client.post("/api/v1/auth/verify", json={"token": link}).raise_for_status().json()["actor"]
+        == "operator"
+    )
+    with db.transaction() as conn:
+        grant(conn, "north", email, "admin")
+    assert client.get("/api/v1/admin").status_code == 403
+    code = pyotp.TOTP(key).now()
+    assert client.post("/api/v1/auth/factor", json={"code": code}).status_code == 204
+    assert client.post("/api/v1/auth/factor", json={"code": code}).status_code == 403
+    return client, db, settings

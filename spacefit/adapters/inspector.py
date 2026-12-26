@@ -8,17 +8,19 @@ from time import monotonic
 import psutil
 
 from spacefit.domain.assets import FileInfo
+from spacefit.domain.vision import Crop
 from spacefit.service.errors import BadInput, Unavailable
 
 
 class ProcessInspector:
-    def _invoke(self, data: bytes, page: int, edge: int) -> bytes:
+    def _invoke(self, data: bytes, page: int, edge: int, crop: Crop | None = None) -> bytes:
         command = [
             sys.executable,
             "-I",
             str(Path(__file__).with_name("inspect_file.py")),
             str(page),
             str(edge),
+            crop.model_dump_json() if crop else "null",
         ]
         with (
             tempfile.TemporaryDirectory() as work,
@@ -66,6 +68,9 @@ class ProcessInspector:
     def inspect(self, data: bytes) -> FileInfo:
         mime, pages = json.loads(self._invoke(data, -1, 0))
         return FileInfo(mime=mime, pages=pages)
+
+    def cropped(self, data: bytes, page: int, crop: Crop) -> bytes:
+        return self._invoke(data, page, 2048, crop)
 
     def preview(self, data: bytes, page: int, thumb: bool) -> bytes:
         return self._invoke(data, page, 240 if thumb else 2048)

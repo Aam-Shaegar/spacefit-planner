@@ -21,8 +21,16 @@ from spacefit.domain.model import Identifier
 from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo, Snapshot, Started
 from spacefit.service.assets import MAX_FILE
-from spacefit.service.errors import BadInput, Unavailable
-from spacefit.transport.context import Services, editable, project, session
+from spacefit.service.errors import Unavailable
+from spacefit.transport.context import (
+    Services,
+    document,
+    editable,
+    editing,
+    project,
+    read_bytes,
+    session,
+)
 
 Read = Annotated[Scope, Depends(project)]
 Write = Annotated[Scope, Depends(editable)]
@@ -97,7 +105,7 @@ def routes(s: Services) -> APIRouter:
         return s.projects.export(scope, identifier)
 
     @router.get("/jobs/{identifier}")
-    def job(identifier: Identifier, scope: Read) -> JobInfo:
+    def job(identifier: Identifier, scope: Annotated[Scope, Depends(document)]) -> JobInfo:
         return s.projects.repo.job(scope, identifier)
 
     @router.get("/exports/{identifier}")
@@ -121,18 +129,19 @@ def routes(s: Services) -> APIRouter:
             }
         },
     )
-    async def upload(request: Request, scope: Write) -> Asset:
+    async def upload(request: Request, scope: Annotated[Scope, Depends(editing)]) -> Asset:
         if not s.assets:
             raise Unavailable("Хранилище недоступно")
-        data = bytearray()
-        async for part in request.stream():
-            if len(data) + len(part) > MAX_FILE:
-                raise BadInput("file", "Файл превышает 20 МБ")
-            data.extend(part)
-        return await run_in_threadpool(s.assets.ingest, scope, bytes(data))
+        data = await read_bytes(request, MAX_FILE)
+        return await run_in_threadpool(s.assets.ingest, scope, data)
 
     @router.get("/assets/{identifier}/{page}")
-    def preview(identifier: Identifier, page: int, scope: Read, thumb: bool = False) -> Response:
+    def preview(
+        identifier: Identifier,
+        page: int,
+        scope: Annotated[Scope, Depends(document)],
+        thumb: bool = False,
+    ) -> Response:
         if not s.assets:
             raise Unavailable("Хранилище недоступно")
         return Response(s.assets.preview(scope, identifier, page, thumb), media_type="image/png")

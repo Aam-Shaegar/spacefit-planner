@@ -2,8 +2,33 @@ from psycopg.types.json import Jsonb
 
 from spacefit.domain.assets import Asset
 from spacefit.domain.search import Scope
-from spacefit.repository.db import Database, access, audit
+from spacefit.repository.db import Connection, Database, access, audit
 from spacefit.service.errors import BadInput, Missing
+
+
+def save_asset(conn: Connection, scope: Scope, asset: Asset) -> None:
+    access(conn, scope, True, lock=True)
+    usage = conn.execute(
+        "SELECT coalesce(sum(bytes),0) AS size FROM assets WHERE org=%s AND project=%s",
+        (scope.org, scope.project),
+    ).fetchone()
+    if not usage or usage["size"] + asset.size > 200 * 1024**2:
+        raise BadInput("file", "Лимит хранения проекта 200 МБ")
+    conn.execute(
+        """INSERT INTO assets(org,project,id,mime,bytes,sha256,pages,author)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (
+            scope.org,
+            scope.project,
+            asset.id,
+            asset.mime,
+            asset.size,
+            asset.sha256,
+            Jsonb(asset.pages),
+            scope.actor,
+        ),
+    )
+    audit(conn, scope, "asset.create", asset.id)
 
 
 class PgAssets:
@@ -16,28 +41,7 @@ class PgAssets:
 
     def register(self, scope: Scope, asset: Asset) -> None:
         with self.db.transaction() as conn:
-            access(conn, scope, True, lock=True)
-            usage = conn.execute(
-                "SELECT coalesce(sum(bytes),0) AS size FROM assets WHERE org=%s AND project=%s",
-                (scope.org, scope.project),
-            ).fetchone()
-            if not usage or usage["size"] + asset.size > 200 * 1024**2:
-                raise BadInput("file", "Лимит хранения проекта 200 МБ")
-            conn.execute(
-                """INSERT INTO assets(org,project,id,mime,bytes,sha256,pages,author)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
-                (
-                    scope.org,
-                    scope.project,
-                    asset.id,
-                    asset.mime,
-                    asset.size,
-                    asset.sha256,
-                    Jsonb(asset.pages),
-                    scope.actor,
-                ),
-            )
-            audit(conn, scope, "asset.create", asset.id)
+            save_asset(conn, scope, asset)
 
     def lookup(self, scope: Scope, asset_id: str) -> Asset:
         with self.db.transaction() as conn:

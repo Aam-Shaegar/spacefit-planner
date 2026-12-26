@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
+from spacefit.domain.catalog import Role
 from spacefit.domain.model import (
     FurnitureRevision,
     Identifier,
@@ -29,7 +30,7 @@ class SessionInfo(Value):
     catalog_revision: Identifier
     projects: tuple[ProjectInfo, ...]
     email: str | None = None
-    role: Literal["admin", "editor", "sales"] | None = None
+    role: Role | None = None
     elevated: bool = False
     widget_complex: Identifier | None = None
     theme: dict = {}
@@ -56,6 +57,7 @@ class SearchCard(Value):
 class Progress(Value):
     id: Identifier
     state: Literal["pending", "running", "failed", "complete", "cancelled"]
+    replacement_id: Identifier | None = None
     query: SearchQuery
     checked: int
     total: int

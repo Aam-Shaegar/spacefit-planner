@@ -9,9 +9,12 @@ import pytest
 
 from recognition.http import make_app
 from spacefit.adapters.recognition import HttpExtractor
+from spacefit.domain.catalog import ReviewAction
+from spacefit.domain.search import Scope
 from spacefit.domain.vision import Crop
 from spacefit.example import room_plan
-from spacefit.service.errors import BadInput, Unavailable
+from spacefit.repository.management import PgManagement
+from spacefit.service.errors import BadInput, Forbidden, Missing, Unavailable
 from spacefit.service.vision import select_lane
 from spacefit.worker import Worker
 from training.corpus import Template, render
@@ -131,7 +134,39 @@ def test_full_review_and_withdrawal(request, monkeypatch, local_server, vision_m
                 conn.execute("SELECT state FROM annotation_reviews").fetchone()["state"]
                 == "pending"
             )
+        with db.transaction() as conn:
+            for actor in ("annotator1", "annotator2"):
+                conn.execute(
+                    "INSERT INTO people(id,verified_at,email) VALUES(%s,now(),%s)",
+                    (actor, actor + "@example.com"),
+                )
+                conn.execute(
+                    "INSERT INTO org_roles(org,actor,role) VALUES('north',%s,'annotator')", (actor,)
+                )
+        reviews = PgManagement(db)
+        first = Scope(org="north", project="catalog", actor="annotator1")
+        second = first.model_copy(update={"actor": "annotator2"})
+        example = reviews.annotations(first)[0]
+        task = reviews.example(first, example.project, saved)
+        assert task.measures.marks[0].length_mm == 4500
+        record = reviews.annotation_source(first, example.project, saved)
+        assert record.asset_id and record.page == 0
+        fixed = task.plan.model_copy(update={"title": "Контрольный образец"})
+        reviews.annotate(
+            first,
+            ReviewAction(
+                project=example.project, plan_id=saved, action="annotated", geometry=fixed
+            ),
+        )
+        approve = ReviewAction(project=example.project, plan_id=saved, action="approved")
+        with pytest.raises(Forbidden):
+            reviews.annotate(first, approve)
+        assert reviews.example(second, example.project, saved).plan == fixed
+        reviews.annotate(second, approve)
+        assert not reviews.annotations(second)
         assert client.delete(source + "/training").status_code == 204
+        with pytest.raises(Missing):
+            reviews.annotation_source(first, example.project, saved)
         with db.transaction() as conn:
             assert (
                 conn.execute("SELECT state FROM annotation_reviews").fetchone()["state"]

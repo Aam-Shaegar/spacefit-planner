@@ -31,7 +31,7 @@ def units(
                 args.append(value)
     rows = conn.execute(
         """SELECT u.id,h.published_id AS plan_revision,c.id AS complex_id,c.city,
-        c.name || ' · ' || b.name AS building,u.rooms,u.floor,u.price,
+        left(c.name || ' · ' || b.name,128) AS building,u.rooms,u.floor,u.price,
         u.event_at < now() - interval '24 hours' AS stale
         FROM units u
         JOIN buildings b ON b.org=u.org AND b.id=u.building_id

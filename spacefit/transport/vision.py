@@ -7,10 +7,10 @@ from spacefit.domain.search import Extraction, Scope
 from spacefit.domain.views import SessionInfo, Started
 from spacefit.domain.vision import ExtractRequest, Measurements, Review, ScaleEstimate, Underlay
 from spacefit.service.errors import Forbidden
-from spacefit.transport.context import Services, editable, project, session
+from spacefit.transport.context import Services, document, editing, session
 
-Read = Annotated[Scope, Depends(project)]
-Write = Annotated[Scope, Depends(editable)]
+Read = Annotated[Scope, Depends(document)]
+Write = Annotated[Scope, Depends(editing)]
 User = Annotated[SessionInfo, Depends(session)]
 
 

@@ -1,0 +1,4 @@
+source,complex_id,complex,city,building_id,building,unit_id,type_id,rooms,floor,price,status,event_at
+demo,grove,ЖК Роща,Москва,g1,Корпус 1,g11,studio-g,0,3,7620000,available,2026-01-15T08:15:00Z
+demo,grove,ЖК Роща,Москва,g1,Корпус 1,g12,studio-g,0,7,7900000,available,2026-01-15T08:15:00Z
+demo,grove,ЖК Роща,Москва,g1,Корпус 1,g13,studio-g,0,9,8115000,reserved,2026-01-15T08:15:00Z

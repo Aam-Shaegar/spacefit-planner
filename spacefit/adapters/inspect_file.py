@@ -67,7 +67,7 @@ def vector(data: bytes, page: int) -> bytes:
     return json.dumps([sheet.width, sheet.height, shapes, labels], allow_nan=False).encode()
 
 
-def run(data: bytes, page: int, edge: int) -> bytes:
+def run(data: bytes, page: int, edge: int, crop: dict | None = None) -> bytes:
     import pypdfium2 as pdf
     from PIL import Image, ImageOps
 
@@ -103,6 +103,12 @@ def run(data: bytes, page: int, edge: int) -> bytes:
             if page < 0:
                 return json.dumps([mime, [list(image.size)]]).encode()
             image.thumbnail((edge, edge))
+    if crop:
+        image = image.rotate(-crop["rotation"], expand=True)
+        left, right = [round(crop[k] * image.width) for k in ("left", "right")]
+        top, bottom = [round(crop[k] * image.height) for k in ("top", "bottom")]
+        image = image.crop((left, top, right, bottom))
+        image.info.clear()
     stream = io.BytesIO()
     image.convert("RGB").save(stream, format="PNG")
     return stream.getvalue()
@@ -110,5 +116,10 @@ def run(data: bytes, page: int, edge: int) -> bytes:
 
 if __name__ == "__main__":
     limits()
-    result = run(sys.stdin.buffer.read(), int(sys.argv[1]), int(sys.argv[2]))
+    result = run(
+        sys.stdin.buffer.read(),
+        int(sys.argv[1]),
+        int(sys.argv[2]),
+        json.loads(sys.argv[3]) if len(sys.argv) > 3 else None,
+    )
     sys.stdout.buffer.write(result)

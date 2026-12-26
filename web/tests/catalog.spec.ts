@@ -1,0 +1,70 @@
+import { test, expect } from "@playwright/test"
+import { server } from "./server"
+
+test("SF-07. Кабинет, импорт, смена публикации и архивная ссылка", async ({ page, browser }, report) => {
+  page.setDefaultTimeout(4500)
+  test.skip(!process.env.SPACEFIT_TEST_DSN, "Требуется PostgreSQL")
+  const app = await server()
+  const errors: string[] = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  const guest = await browser.newPage()
+  try {
+    await guest.goto(app.origin)
+    await expect(guest.getByRole("heading", { name: "Проход свободен" })).toBeVisible()
+    const layout = await guest.evaluate(
+      async () => (await (await fetch("/api/v1/workspace")).json()).layouts[0].id,
+    )
+    const shared = await guest.request.post(app.origin + "/api/v1/shares", {
+      data: { layoutId: layout },
+    })
+    const link = (await shared.json()).url
+    await page.setViewportSize({ width: 1344, height: 880 })
+    await app.openAdmin(page)
+    const cabinet = page.getByRole("dialog", { name: /^Кабинет/ })
+    const button = (name: string) => cabinet.getByRole("button", { name, exact: true })
+    await expect(cabinet).toContainText("Свободно 2 из 2")
+    await button("Импорт").click()
+    await cabinet.getByLabel("Файл квартир CSV").setInputFiles("../examples/stock.csv")
+    await button("Проверить CSV").click()
+    await expect(cabinet).toContainText("Предпросмотр · принято 3")
+    await page.screenshot({ path: report.outputPath("import.png") })
+    await button("Импортировать строки · 3").click()
+    await expect(cabinet).toContainText("Применено 3")
+    await button("Квартиры").click()
+    await button("Изменить a12").click()
+    await cabinet.getByRole("combobox", { name: "Статус", exact: true }).selectOption("sold")
+    await button("Сохранить статус").click()
+    await expect(cabinet).toContainText("Продана")
+    await button("Планировки").click()
+    await cabinet.locator(".staff-row").filter({ hasText: "p17-4" }).getByText("Изменить").click()
+    const edit = page.getByRole("dialog", { name: /Размеры и контуры/ })
+    await edit.getByLabel("Ширина комнаты", { exact: true }).fill("455")
+    await edit.getByRole("checkbox", { name: /Я проверил/ }).check()
+    await edit.getByRole("button", { name: "Сохранить версию" }).click()
+    await expect(cabinet).toContainText("На проверке")
+    await button("Проверить").click()
+    const permission = page.getByRole("dialog", { name: "Проверка перед публикацией" })
+    await permission.getByRole("checkbox").first().waitFor()
+    for (const field of await permission.getByRole("checkbox").all()) await field.check()
+    await permission.getByRole("button", { name: "Опубликовать" }).click()
+    await expect(cabinet).toContainText("Версия в каталоге")
+    await page.screenshot({ path: report.outputPath("cabinet.png") })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await button("Настройки").click()
+    await cabinet.getByLabel("Разрешённые сайты").fill("https://partner.example.com")
+    await button("Сохранить настройки").click()
+    await expect(cabinet).toContainText("Настройки организации сохранены")
+    expect(await cabinet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(3)
+    await guest.reload()
+    await expect(guest.getByText("Версия устарела", { exact: true })).toBeVisible()
+    await guest.getByRole("button", { name: "Новый расчёт" }).click()
+    await expect(guest.getByRole("heading", { name: "Проход свободен" })).toBeVisible()
+    await guest.goto(link)
+    await guest.reload()
+    await expect(guest.getByText("Архивная версия")).toBeVisible()
+    expect(errors).toEqual([])
+  } finally {
+    await guest.close()
+    await app.close()
+  }
+})

@@ -7,12 +7,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
+from pydantic import TypeAdapter
 
 from spacefit.adapters.inspector import ProcessInspector
 from spacefit.adapters.mail import SmtpMail, TotpVerifier
 from spacefit.adapters.recognition import HttpExtractor
 from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
+from spacefit.domain.catalog import Feed
 from spacefit.geometry.solver import CpSatSolver
 from spacefit.geometry.validator import PolygonValidator
 from spacefit.repository.accounts import PgAccounts
@@ -20,12 +22,16 @@ from spacefit.repository.assets import PgAssets
 from spacefit.repository.catalog import PgCatalog
 from spacefit.repository.collaboration import PgCollaboration
 from spacefit.repository.db import Database
+from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.identity import PgIdentity
+from spacefit.repository.management import PgManagement
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
 from spacefit.repository.vision import PgVision
 from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
+from spacefit.service.catalog import CatalogSync
+from spacefit.service.drawings import DrawingImport
 from spacefit.service.identity import IdentityService
 from spacefit.service.placement import PlacementService
 from spacefit.service.projects import ProjectService
@@ -66,6 +72,13 @@ def application(db: Database, settings: Settings) -> FastAPI:
     )
     factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
     services = Services(
+        catalog=CatalogSync(
+            PgManagement(db),
+            PgPlanRepository(db),
+            settings.environment == "development",
+            TypeAdapter(tuple[Feed, ...]).validate_json(env.get("SPACEFIT_STOCK_FEEDS", "[]")),
+        ),
+        drawings=DrawingImport(PgDrawings(db), store, ProcessInspector()) if store else None,
         vision=VisionService(
             PgVision(db),
             PgAssets(db),

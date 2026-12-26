@@ -8,6 +8,7 @@ from reportlab.pdfgen.canvas import Canvas
 from spacefit.adapters.inspector import ProcessInspector
 from spacefit.adapters.s3 import S3Store
 from spacefit.domain.search import Scope
+from spacefit.domain.vision import Crop
 from spacefit.repository.assets import PgAssets
 from spacefit.service.assets import AssetService
 from spacefit.service.errors import BadInput, Forbidden, Missing
@@ -35,6 +36,11 @@ def test_image_roundtrip(fmt):
     data = picture(fmt)
     assert inspector.inspect(data).mime == "image/" + fmt.lower()
     assert Image.open(io.BytesIO(inspector.preview(data, 0, True))).size == (240, 170)
+
+
+def test_annotation_only_contains_selected_region():
+    data = ProcessInspector().cropped(picture(), 0, Crop(left=0.25, right=0.75, rotation=90))
+    assert Image.open(io.BytesIO(data)).size == (290, 820)
 
 
 def test_pdf_and_limits():
@@ -112,3 +118,20 @@ def test_deletion_clears_project_prefix_and_derived_images(db, scope, s3):
     for key in (f"assets/{asset.id}", f"previews/{asset.id}/0-full"):
         with pytest.raises(Missing):
             s3.read(scope, key)
+
+
+def test_still_running_extractors_use_two_positional_arguments():
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    child = Path("spacefit/adapters/inspect_file.py").resolve()
+    task = subprocess.run(
+        [sys.executable, "-I", str(child), "-1", "0"],
+        input=picture(),
+        capture_output=True,
+        timeout=12,
+    )
+    assert task.returncode == 0
+    assert json.loads(task.stdout) == ["image/png", [[820, 580]]]

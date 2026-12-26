@@ -79,6 +79,7 @@ export type Snapshot = Result & {
 }
 export type Card = Result & { title: string; area: number; layoutId: string }
 export type Progress = {
+  replacementId: string | null
   id: string
   state: "pending" | "running" | "complete" | "cancelled" | "failed"
   total: number
@@ -99,7 +100,7 @@ export type Session = {
   actor: string
   email: string | null
   projects: { id: string; name: string; role: "owner" | "viewer" | "editor"; expiresAt: string | null }[]
-  role: "admin" | "editor" | "sales" | null
+  role: "admin" | "editor" | "sales" | "annotator" | null
   elevated: boolean
   catalogRevision: string
   widgetComplex: string | null
