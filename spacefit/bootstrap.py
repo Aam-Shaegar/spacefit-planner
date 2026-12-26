@@ -1,24 +1,73 @@
+import json
+import os
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
 
+from spacefit.adapters.inspector import ProcessInspector
+from spacefit.adapters.mail import SmtpMail, TotpVerifier
+from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
 from spacefit.geometry.solver import CpSatSolver
 from spacefit.geometry.validator import PolygonValidator
+from spacefit.repository.accounts import PgAccounts
+from spacefit.repository.assets import PgAssets
 from spacefit.repository.catalog import PgCatalog
+from spacefit.repository.collaboration import PgCollaboration
 from spacefit.repository.db import Database
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
+from spacefit.service.access import AccountService
+from spacefit.service.assets import AssetService
 from spacefit.service.identity import IdentityService
 from spacefit.service.placement import PlacementService
+from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService, SearchWorker
 from spacefit.transport.context import Services
 from spacefit.transport.http import create_app
 
 
+def object_store(settings: Settings) -> S3Store | None:
+    env = os.environ
+    endpoint = env.get("SPACEFIT_S3_ENDPOINT")
+    if not endpoint and settings.environment == "development":
+        return None
+    if not endpoint or (
+        settings.environment != "development" and not endpoint.startswith("https://")
+    ):
+        raise ValueError("Нужен закрытый S3 через HTTPS")
+    return S3Store(
+        endpoint,
+        env["SPACEFIT_S3_BUCKET"],
+        env["SPACEFIT_S3_ACCESS"],
+        env["SPACEFIT_S3_SECRET"],
+        env.get("SPACEFIT_S3_REGION", "us-east-1"),
+    )
+
+
 def application(db: Database, settings: Settings) -> FastAPI:
+    store = object_store(settings)
+    env = os.environ
+    mail = SmtpMail(
+        env.get("SPACEFIT_SMTP_HOST", ""),
+        int(env.get("SPACEFIT_SMTP_PORT", 587)),
+        env.get("SPACEFIT_SMTP_FROM", "spacefit@example.invalid"),
+        env.get("SPACEFIT_SMTP_USER", ""),
+        env.get("SPACEFIT_SMTP_PASSWORD", ""),
+        settings.environment != "development" or env.get("SPACEFIT_SMTP_TLS", "1") == "1",
+    )
+    factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
     services = Services(
+        accounts=AccountService(PgAccounts(db), mail, factor, settings.origin),
+        projects=ProjectService(
+            PgCollaboration(db), PgPlanRepository(db), settings.origin, mail, store
+        ),
+        assets=AssetService(PgAssets(db), store, ProcessInspector()) if store else None,
         identity=IdentityService(PgIdentity(db), settings.tenant),
         searches=SearchService(PgSearchRepository(db), PgPlanRepository(db)),
     )
@@ -34,7 +83,16 @@ def application(db: Database, settings: Settings) -> FastAPI:
         except (OperationalError, PoolTimeout):
             return False
 
-    return create_app(services, settings.origin, ready)
+    app = create_app(services, settings.origin, ready)
+    directory = Path(env.get("SPACEFIT_WEB", "web/dist"))
+    if (directory / "index.html").is_file():
+
+        @app.get("/", include_in_schema=False)
+        def homepage() -> FileResponse:
+            return FileResponse(directory / "index.html", headers={"Cache-Control": "no-cache"})
+
+        app.mount("/", StaticFiles(directory=directory), name="web")
+    return app
 
 
 def search_worker(db: Database) -> SearchWorker:

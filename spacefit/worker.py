@@ -1,13 +1,18 @@
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Thread
+from time import monotonic
 
-from spacefit.bootstrap import search_worker
+from spacefit.adapters.report import Report
+from spacefit.bootstrap import object_store, search_worker
 from spacefit.config import Settings
 from spacefit.domain.search import Job
 from spacefit.repository.db import Database
 from spacefit.repository.jobs import PgQueue
-from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing
+from spacefit.repository.projects import PgProjects
+from spacefit.repository.search import PgSearchRepository
+from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing, Unavailable
 
 
 class Worker:
@@ -15,10 +20,30 @@ class Worker:
         self.queue = PgQueue(db)
         self.settings = settings
         self.search = search_worker(db)
+        self.store = object_store(settings)
+        self.layouts = PgSearchRepository(db)
+        self.projects = PgProjects(db)
+        self.report = Report(os.getenv("SPACEFIT_FONT"))
 
     def perform(self, job: Job) -> dict:
         if job.kind == "search":
             return self.search.run(job)
+        if not self.store:
+            raise Unavailable("Не подключено S3")
+        if job.kind == "purge":
+            self.store.purge(job.scope)
+            return {"deleted": True}
+        if job.kind == "export":
+            view = self.layouts.layout(job.scope, job.payload["layoutId"])
+            data = self.report.render(view)
+            key = f"exports/{job.id}.pdf"
+            self.store.put(job.scope, key, data, "application/pdf")
+            try:
+                self.layouts.layout(job.scope, view.id)
+            except Missing:
+                self.store.delete(job.scope, key)
+                raise
+            return {"bytes": len(data)}
         raise BadInput("kind", "Нет обработчика задания")
 
     def heartbeat(self, job: Job, done: Event) -> None:
@@ -53,9 +78,13 @@ class Worker:
         return True
 
     def serve(self, kinds: tuple[str, ...], stop: Event) -> None:
-        def loop() -> None:
+        def loop(index: int) -> None:
+            next_expiry = 0.0
             while not stop.is_set():
                 try:
+                    if index == 0 and "purge" in kinds and monotonic() >= next_expiry:
+                        self.projects.expire()
+                        next_expiry = monotonic() + 60
                     if not self.once(kinds):
                         stop.wait(0.15)
                 except Exception as exc:
@@ -63,4 +92,4 @@ class Worker:
                     stop.wait(2)
 
         with ThreadPoolExecutor(max_workers=self.settings.workers) as pool:
-            list(pool.map(lambda _: loop(), range(self.settings.workers)))
+            list(pool.map(loop, range(self.settings.workers)))

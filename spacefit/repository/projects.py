@@ -35,4 +35,6 @@ class PgProjects:
                 erase(conn, Scope(org=row["org"], project=row["id"], actor=row["owner_id"]))
             conn.execute("DELETE FROM sessions WHERE expires_at<=now()")
             conn.execute("DELETE FROM challenges WHERE expires_at<=now()")
+            conn.execute("DELETE FROM rate_limits WHERE until_at<=now()")
+            conn.execute("DELETE FROM invitations WHERE expires_at<=now()")
             return len(rows)

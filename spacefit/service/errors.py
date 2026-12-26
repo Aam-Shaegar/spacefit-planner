@@ -24,3 +24,7 @@ class Conflict(Exception):
 
 class Unauthenticated(Exception):
     pass
+
+
+class TooMany(Exception):
+    pass

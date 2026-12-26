@@ -4,7 +4,10 @@ from fastapi import Request
 
 from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo
+from spacefit.service.access import AccountService
+from spacefit.service.assets import AssetService
 from spacefit.service.identity import IdentityService, authorize
+from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService
 
 
@@ -12,6 +15,9 @@ from spacefit.service.search import SearchService
 class Services:
     identity: IdentityService
     searches: SearchService
+    projects: ProjectService
+    assets: AssetService | None
+    accounts: AccountService
 
 
 def session(request: Request) -> SessionInfo:

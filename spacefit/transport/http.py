@@ -13,11 +13,13 @@ from spacefit.service.errors import (
     Conflict,
     Forbidden,
     Missing,
+    TooMany,
     Unauthenticated,
     Unavailable,
 )
 from spacefit.service.identity import authorize
 from spacefit.transport.context import Services, editable, project, session
+from spacefit.transport.workspace import routes
 
 
 def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
@@ -67,6 +69,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
 
     errors = {
         BadInput: 422,
+        TooMany: 429,
         Conflict: 409,
         Forbidden: 403,
         Missing: 404,
@@ -90,11 +93,14 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
     def start_session(
         request: Request, response: Response, organization: Identifier | None = None
     ) -> SessionInfo:
+        services.accounts.throttle(
+            "guest/" + (request.client.host if request.client else "unknown"), 120
+        )
         token, info = services.identity.open(request.cookies.get("sf_session"), organization)
         response.set_cookie(
             "sf_session",
             token,
-            max_age=86400,
+            max_age=30 * 86400 if info.email else 86400,
             httponly=True,
             secure=app.state.secure,
             samesite="lax",
@@ -123,6 +129,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         info: Annotated[SessionInfo, Depends(session)],
     ) -> Started:
         scope = authorize(info, request.headers.get("X-Project-Id"), write=True)
+        services.accounts.throttle("search/" + info.actor, 60)
         return services.searches.start(scope, body, key, info.widget_complex)
 
     @app.get("/api/v1/searches/{identifier}")
@@ -133,4 +140,5 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
     def layout(identifier: Identifier, scope: Annotated[Scope, Depends(project)]) -> Snapshot:
         return services.searches.layout(scope, identifier)
 
+    app.include_router(routes(services))
     return app
