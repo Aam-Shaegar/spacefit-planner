@@ -5,6 +5,7 @@ from typing import Protocol
 from spacefit.domain.model import FurnitureRevision, PlanRevision
 from spacefit.domain.search import Job, Problem, Scope, SearchQuery, Versions
 from spacefit.domain.views import Progress, Snapshot, Started
+from spacefit.domain.vision import Evidence
 from spacefit.service.errors import Forbidden
 from spacefit.service.placement import PlacementService
 from spacefit.service.ports import Catalog, PlanRepository, SearchRepository
@@ -25,6 +26,7 @@ class RevisionWriter(Protocol):
         *,
         asset_id: str | None = None,
         page: int | None = None,
+        evidence: Evidence | None = None,
     ) -> None: ...
 
 

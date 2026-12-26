@@ -43,6 +43,7 @@ import { PlanEditor, positionsOf } from "./PlanEditor"
 import { SearchResults, ClearanceCard, ApartmentList } from "./SearchResults"
 import { Profile, Projects, Compare, Share } from "./Projects"
 import { PlanImport } from "./PlanImport"
+import { useSource } from "./Source"
 
 type Page = "settings" | "plan" | "results"
 type Dialog =
@@ -95,6 +96,7 @@ function App() {
   const close = () => open(null)
   const projectInfo = info?.projects.find((p) => p.id === project)
   const viewer = projectInfo?.role === "viewer"
+  const underlay = useSource(active?.plan, project, !!draft?.planIds.length && !shareToken)
   const pinned = draft?.furniture.items.some((item) => item.fixed) || false
   const selectedItem = draft?.furniture.items.find((i) => i.id === selected)
   const poses = draft ? positionsOf(draft.furniture.items, active?.positions || []) : []
@@ -581,7 +583,11 @@ function App() {
               </IconButton>
               <i />
               {!!draft.planIds.length && active && !viewer && (
-                <IconButton label="Редактировать стены" onClick={() => open("editPlan")}>
+                <IconButton
+                  label="Редактировать стены"
+                  disabled={!!active.plan.calibration && !underlay.source}
+                  onClick={() => open("editPlan")}
+                >
                   <PencilRuler />
                 </IconButton>
               )}
@@ -607,9 +613,15 @@ function App() {
             </div>
           </header>
           <div className="canvas-wrap">
+            {underlay.error && (
+              <p role="alert" className="error-banner">
+                Исходник не открылся. {underlay.error}
+              </p>
+            )}
             {active ? (
               <PlanEditor
                 key={active.plan.id}
+                source={underlay.layer}
                 plan={active.plan}
                 result={active}
                 positions={active.positions}
@@ -767,6 +779,9 @@ function App() {
       )}
       {(modal === "upload" || modal === "editPlan") && (
         <PlanImport
+          metadata={underlay.source}
+          signedIn={!!info.email}
+          owner={projectInfo?.role === "owner"}
           initial={modal === "editPlan" ? active?.plan : undefined}
           workspace={workspace}
           project={project}

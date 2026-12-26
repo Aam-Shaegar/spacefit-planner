@@ -76,6 +76,7 @@ export function LineOverlay({
       onClick={pick}
     >
       {source && <image href={source} width={w} height={h} preserveAspectRatio="none" />}
+      {children}
       {result.rooms.map((room, index) => (
         <polygon
           key={index}
@@ -89,8 +90,8 @@ export function LineOverlay({
         const active = selected.has(line.id)
         const candidate = candidates.has(line.id)
         const opening = openings.includes(line)
-        const cx = (line.start[0] + line.end[0]) / 2,
-          cy = (line.start[1] + line.end[1]) / 2
+        const cx = 0.74 * line.start[0] + 0.26 * line.end[0],
+          cy = 0.74 * line.start[1] + 0.26 * line.end[1]
         return (
           <g key={line.id}>
             <line
@@ -115,10 +116,22 @@ export function LineOverlay({
         )
       })}
       {labels.map((label) => (
-        <g key={label.id} transform={"translate(" + label.center.join(" ") + ") scale(" + s + ")"}>
+        <g
+          key={label.id}
+          transform={
+            "translate(" +
+            [
+              Math.max(33 * s, Math.min(w - 33 * s, label.center[0])),
+              Math.max(40 * s, label.center[1]),
+            ].join(" ") +
+            ") scale(" +
+            s +
+            ")"
+          }
+        >
           <text
             textAnchor="middle"
-            y={-13}
+            y={-19}
             paintOrder="stroke"
             stroke="#fff"
             strokeWidth={5}
@@ -130,7 +143,6 @@ export function LineOverlay({
           </text>
         </g>
       ))}
-      {children}
     </svg>
   )
 }
@@ -155,7 +167,7 @@ export function ConfirmDimensions({
             <strong>Подпись «{label.text}»</strong>
             <span className="small">
               {label.unit ? "Вероятная единица — " + units[label.unit] + ". " : ""}Уверенность{" "}
-              {Math.round(label.confidence * 100)}%
+              {(label.confidence * 100).toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%
             </span>
             {!value.ignored && label.lineIds.length > 0 && (
               <>

@@ -90,3 +90,33 @@ class Review(Value):
     expected: Identifier | None = None
     confirmed: bool
     allow_training: bool = False
+
+
+class Assignment(Value):
+    version: str
+    lane: Literal["primary", "shadow", "canary", "recheck"]
+    original_id: Identifier | None = None
+
+
+class Recognition(Value):
+    id: Identifier
+    request: ExtractRequest
+    assignment: Assignment
+    layer_hash: str | None = None
+
+
+class Evidence(Value):
+    prediction_id: Identifier
+    measures: Measurements
+    allow_training: bool
+    corrected: bool
+    rule_version: str = "scale-1"
+
+
+class Underlay(Value):
+    prediction_id: Identifier
+    measures: Measurements
+    training_allowed: bool
+    request: ExtractRequest
+    width_px: int
+    height_px: int

@@ -1,14 +1,5 @@
-import { useEffect, useState } from "react"
-import {
-  ChevronRight,
-  FileImage,
-  FilePlus2,
-  PencilRuler,
-  Plus,
-  RotateCw,
-  Trash2,
-  UploadCloud,
-} from "lucide-react"
+import { useState } from "react"
+import { ChevronRight, FileImage, PencilRuler, Plus, Trash2, UploadCloud } from "lucide-react"
 import { api, message, RequestError } from "./api"
 import { PlanEditor } from "./PlanEditor"
 import { Busy, IconButton, Measure, Modal, Notice } from "./ui"
@@ -25,48 +16,8 @@ import {
   type Workspace,
 } from "./types"
 
-export function AssetPage({
-  asset,
-  project,
-  page,
-  thumb = false,
-}: {
-  asset: Asset
-  project: string
-  page: number
-  thumb?: boolean
-}) {
-  const [url, setUrl] = useState("")
-  const [error, setError] = useState("")
-  useEffect(() => {
-    let object = ""
-    const controller = new AbortController()
-    setError("")
-    setUrl("")
-    api<Blob>(
-      "/assets/" + asset.id + "/" + page + "?thumb=" + thumb,
-      "GET",
-      undefined,
-      project,
-      undefined,
-      controller.signal,
-    )
-      .then((data) => {
-        if (controller.signal.aborted) return
-        object = URL.createObjectURL(data)
-        setUrl(object)
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) setError(message(err))
-      })
-    return () => {
-      controller.abort()
-      if (object) URL.revokeObjectURL(object)
-    }
-  }, [asset.id, project, page, thumb])
-  if (error) return <span role="alert">{error}</span>
-  return url ? <img src={url} alt={"Страница " + (page + 1)} /> : <Busy text="" />
-}
+import { Scan } from "./Scan"
+import { useImage, type Underlay, type PageRef } from "./Source"
 
 export function DoorFields({ door, update }: { door: Door; update: (d: Door) => void }) {
   return (
@@ -173,7 +124,10 @@ export function ManualFields({ plan, change }: { plan: Plan; change: (value: Pla
         const move = ([x, y]: Point): Point => [x === width ? w : x, y === height ? h : y]
         return { ...d, start: move(d.start), end: move(d.end) }
       }),
-      windows: next.windows,
+      windows: plan.windows.map((win) => {
+        const move = ([x, y]: Point): Point => [x === width ? w : x, y === height ? h : y]
+        return { ...win, start: move(win.start), end: move(win.end) }
+      }),
     })
   }
   const replaceDoor = (door: Door) =>
@@ -251,9 +205,15 @@ export function ManualFields({ plan, change }: { plan: Plan; change: (value: Pla
       </details>
       {plan.doors.map((d, i) => (
         <details key={d.id}>
-          <summary>{i === 0 ? "Входная дверь" : i === 1 ? "Дверь балкона" : "Проём " + (i + 1)}</summary>
+          <summary>
+            {d.id === "entrance"
+              ? "Входная дверь"
+              : d.id === "balcony"
+                ? "Дверь балкона"
+                : "Проём " + (i + 1)}
+          </summary>
           <DoorFields door={d} update={replaceDoor} />
-          {i >= 2 && (
+          {(i >= 2 || (d.id !== "entrance" && d.id !== "balcony")) && (
             <button
               type="button"
               className="link danger"
@@ -272,7 +232,17 @@ export function ManualFields({ plan, change }: { plan: Plan; change: (value: Pla
             ...plan,
             doors: [
               ...plan.doors,
-              { id: uuid(), start: [1000, 0], end: [2000, 0], swing: 0, angle: 90 },
+              {
+                id: !plan.doors.some((d) => d.id === "entrance")
+                  ? "entrance"
+                  : !plan.doors.some((d) => d.id === "balcony")
+                    ? "balcony"
+                    : uuid(),
+                start: [1000, 0],
+                end: [2000, 0],
+                swing: 0,
+                angle: 90,
+              },
             ],
           })
         }
@@ -396,12 +366,27 @@ export type ImportProps = {
   close: () => void
   saved: (id: string) => void
   initial?: Plan
+  metadata?: Underlay
+  owner: boolean
+  signedIn: boolean
 }
-export function PlanImport({ workspace, project, close, saved, initial }: ImportProps) {
+export function PlanImport({
+  workspace,
+  project,
+  close,
+  saved,
+  initial,
+  metadata,
+  owner,
+  signedIn,
+}: ImportProps) {
   const [asset, setAsset] = useState<Asset | null>(null)
-  const [page, setPage] = useState(0)
-  const [rotation, rotate] = useState(0)
   const [editing, setEditing] = useState(!!initial)
+  const [reference, setReference] = useState<PageRef>()
+  const [evidence, attach] = useState<Underlay | undefined>(initial ? metadata : undefined)
+  const [training, allow] = useState(false)
+  const [withdrawn, withdraw] = useState(false)
+  const input = useImage(project, evidence?.request || reference)
   const [expected, setExpected] = useState(initial?.id || null)
   const [plan, change] = useState<Plan>(initial || newRoom())
   const [confirmed, confirm] = useState(false)
@@ -415,7 +400,6 @@ export function PlanImport({ workspace, project, close, saved, initial }: Import
       if (file.size > 20 * 1024 * 1024) throw new Error("Выберите файл до 20 МБ")
       const data = await api<Asset>("/assets", "POST", file, project)
       setAsset(data)
-      setPage(0)
     } catch (e) {
       setError(message(e))
     } finally {
@@ -426,30 +410,38 @@ export function PlanImport({ workspace, project, close, saved, initial }: Import
     setBusy(true)
     setError("")
     try {
-      const response = await api<Started>(
-        "/plans",
-        "POST",
-        {
-          plan: {
-            ...plan,
-            id: uuid(),
-            source: "manual",
-            checked: false,
-            reviewedBy: null,
-            extractor: "manual",
-            calibration: null,
-          },
-          confirmed,
-          expected,
-        },
-        project,
-      )
+      const revision = { ...plan, id: uuid(), checked: false, reviewedBy: null }
+      const body = evidence
+        ? {
+            plan: revision,
+            confirmed,
+            expected,
+            predictionId: evidence.predictionId,
+            measures: evidence.measures,
+            allowTraining: training,
+          }
+        : {
+            plan: { ...revision, source: "manual", extractor: "manual", calibration: null },
+            confirmed,
+            expected,
+          }
+      const response = await api<Started>(evidence ? "/reviews" : "/plans", "POST", body, project)
       saved(response.id)
     } catch (error) {
       setError(message(error))
       setConflict(error instanceof RequestError && error.status === 409)
     } finally {
       setBusy(false)
+    }
+  }
+  async function revoke() {
+    if (!initial) return
+    try {
+      await api("/plans/" + initial.id + "/training", "DELETE", undefined, project)
+      withdraw(true)
+      allow(false)
+    } catch (e) {
+      setError(message(e))
     }
   }
   return (
@@ -492,92 +484,115 @@ export function PlanImport({ workspace, project, close, saved, initial }: Import
             </button>
           ))}
         </div>
+      ) : !editing && asset ? (
+        <Scan
+          project={project}
+          asset={asset}
+          back={() => setAsset(null)}
+          manual={(request) => {
+            setReference(request)
+            setEditing(true)
+          }}
+          edit={(draft, detection) => {
+            change(draft)
+            attach(detection)
+            setEditing(true)
+          }}
+        />
       ) : (
         <div className="import-grid">
           <div className="paper">
-            {asset && (
-              <div className="pages">
-                {asset.pages.map((_, i) => (
-                  <button key={i} aria-pressed={i === page} onClick={() => setPage(i)}>
-                    <AssetPage asset={asset} project={project} page={i} thumb />
-                    {i + 1}
-                  </button>
-                ))}
+            {reference && input.url && (
+              <div className="asset-preview small-preview">
+                <img src={input.url} alt="Исходник для обмера" />
               </div>
             )}
-            {asset && (
-              <div className={"asset-preview" + (editing ? " small-preview" : "")}>
-                <div style={{ transform: "rotate(" + rotation + "deg)" }}>
-                  <AssetPage asset={asset} project={project} page={page} />
-                </div>
-              </div>
+            {input.error && <p role="alert">{input.error}</p>}
+            <div className="manual-preview">
+              <PlanEditor
+                plan={plan}
+                inline
+                source={evidence && input.url ? { ...evidence, url: input.url } : undefined}
+              />
+            </div>
+            {evidence && (
+              <p className="small note">
+                Сверьте с исходником каждую стену, вход, балкон и окно. Для дверей с полотном укажите
+                петлю и направление. Проверьте общие границы соседних комнат.
+              </p>
             )}
-            {editing && (
-              <div className="manual-preview">
-                <PlanEditor plan={plan} inline />
-              </div>
-            )}
-            {asset && (
-              <button className="secondary" onClick={() => rotate((rotation + 90) % 360)}>
-                <RotateCw size={17} />
-                Повернуть исходник
+            {asset && !initial && (
+              <button
+                className="link"
+                onClick={() => {
+                  attach(undefined)
+                  setReference(undefined)
+                  setEditing(false)
+                  change(newRoom())
+                  confirm(false)
+                  allow(false)
+                }}
+              >
+                Вернуться к исходнику
               </button>
             )}
           </div>
-          {!editing ? (
-            <div className="form">
-              <h3>Страница {page + 1}</h3>
-              <p>
-                Проверьте размеры и перенесите контуры с выбранной страницы. Пустая схема не получит
-                подтверждения.
-              </p>
-              <button className="primary" onClick={() => setEditing(true)}>
-                <FilePlus2 size={17} />
-                Ввести размеры вручную
-              </button>
-              <button className="link" onClick={() => setAsset(null)}>
-                Другой файл
-              </button>
-            </div>
-          ) : (
-            <form
-              className="form"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void save()
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save()
+            }}
+          >
+            <ManualFields
+              plan={plan}
+              change={(value) => {
+                confirm(false)
+                change(value)
               }}
-            >
-              <ManualFields
-                plan={plan}
-                change={(value) => {
-                  confirm(false)
-                  change(value)
+            />
+            {evidence && signedIn && owner && (
+              <>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={training}
+                    onChange={(event) => allow(event.target.checked)}
+                  />
+                  Разрешаю передачу этой версии и рисунка специалистам разметки для обучения моделей.
+                  Публикация запрещена.
+                </label>
+                {initial && evidence.trainingAllowed && !withdrawn && (
+                  <button type="button" className="link danger" onClick={revoke}>
+                    Отозвать согласие для текущей версии
+                  </button>
+                )}
+                {withdrawn && <p role="status">Согласие отозвано</p>}
+              </>
+            )}
+            <Notice />
+            <label className="check">
+              <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />Я
+              проверил размеры, двери и препятствия
+            </label>
+            <button className="primary" disabled={!confirmed || busy}>
+              Сохранить и проверить
+            </button>
+            {conflict && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  change({ ...plan, typeId: uuid() })
+                  setExpected(null)
+                  setConflict(false)
+                  setError("")
                 }}
-              />
-              <Notice />
-              <label className="check">
-                <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
-                Я проверил размеры, двери и препятствия
-              </label>
-              <button className="primary" disabled={!confirmed || busy}>
-                Сохранить и проверить
+              >
+                Создать копию
               </button>
-              {conflict && (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => {
-                    change({ ...plan, typeId: uuid() })
-                    setExpected(null)
-                    setConflict(false)
-                    setError("")
-                  }}
-                >
-                  Создать копию
-                </button>
-              )}
-            </form>
-          )}
+            )}
+          </form>
         </div>
       )}
       {busy && <Busy text="Обработка файла" />}

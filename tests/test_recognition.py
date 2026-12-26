@@ -15,14 +15,6 @@ from training.corpus import Template, grouped, render
 from training.documents import pdf_bytes
 from training.evaluate import hidden_error, match
 from training.fit import cross_entropy, fit
-from training.train import train
-
-
-@pytest.fixture(scope="session")
-def vision_model(tmp_path_factory):
-    directory = tmp_path_factory.mktemp("training") / "model"
-    report = train(directory, groups=48, version="check-1")
-    return directory, report, Weights.load(directory / "weights.npz", report["sha256"])
 
 
 def test_grouping_and_batch_alignment():

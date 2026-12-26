@@ -19,6 +19,7 @@ from spacefit.service.errors import (
 )
 from spacefit.service.identity import authorize
 from spacefit.transport.context import Services, editable, project, session
+from spacefit.transport.vision import recognition_routes
 from spacefit.transport.workspace import routes
 
 
@@ -141,4 +142,5 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         return services.searches.layout(scope, identifier)
 
     app.include_router(routes(services))
+    app.include_router(recognition_routes(services))
     return app

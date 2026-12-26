@@ -6,8 +6,11 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from recognition.network import Weights
+from spacefit.adapters.s3 import S3Store
 from spacefit.domain.search import Scope
 from spacefit.repository.db import Database, migrate
+from training.train import train
 
 
 @pytest.fixture
@@ -91,3 +94,50 @@ def live(schema):
             server.should_exit = True
             thread.join(4)
             database.close()
+
+
+@pytest.fixture
+def s3():
+    if not os.getenv("SPACEFIT_S3_ENDPOINT") or not os.getenv("SPACEFIT_S3_BUCKET", "").endswith(
+        "-test"
+    ):
+        pytest.skip("Требуется локальное хранилище S3")
+    return S3Store(
+        *(os.environ[f"SPACEFIT_S3_{key}"] for key in ("ENDPOINT", "BUCKET", "ACCESS", "SECRET"))
+    )
+
+
+@pytest.fixture(scope="session")
+def vision_model(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("training") / "model"
+    report = train(directory, groups=48, version="check-1")
+    return directory, report, Weights.load(directory / "weights.npz", report["sha256"])
+
+
+@pytest.fixture
+def local_server():
+    import socket
+    import threading
+    import time
+    from contextlib import contextmanager
+
+    import uvicorn
+
+    @contextmanager
+    def server_for(app):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
+            thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 8
+                while not server.started and time.monotonic() < deadline and thread.is_alive():
+                    time.sleep(0.01)
+                assert server.started
+                yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+            finally:
+                server.should_exit = True
+                thread.join(4)
+
+    return server_for

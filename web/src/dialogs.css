@@ -1103,3 +1103,32 @@ button.history-info:hover,
   border: 1px solid var(--line);
   cursor: crosshair;
 }
+.crop-area {
+  touch-action: none;
+}
+.thumb-page {
+  display: grid;
+  place-items: center;
+  min-height: 50px;
+}
+.crop-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  align-items: center;
+}
+.crop-controls .secondary[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--pale);
+}
+.paper fieldset {
+  margin: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+.asset-preview.small-preview img {
+  position: absolute;
+  height: 100%;
+}

@@ -2,8 +2,9 @@ from psycopg.errors import UniqueViolation
 
 from spacefit.domain.model import FurnitureRevision, PlanRevision
 from spacefit.domain.search import Scope
+from spacefit.domain.vision import Evidence
 from spacefit.repository.db import Database, access, audit, json_value
-from spacefit.service.errors import Conflict, Missing
+from spacefit.service.errors import Conflict, Forbidden, Missing
 
 
 class PgPlanRepository:
@@ -31,6 +32,7 @@ class PgPlanRepository:
         *,
         asset_id: str | None = None,
         page: int | None = None,
+        evidence: Evidence | None = None,
     ) -> None:
         with self.db.transaction() as conn:
             access(conn, scope, True, lock=True)
@@ -67,7 +69,46 @@ class PgPlanRepository:
                     "UPDATE layouts SET stale=true WHERE org=%s AND plan_project=%s AND plan_id=%s",
                     (scope.org, scope.project, expected),
                 )
+            if evidence:
+                self._record_check(conn, scope, plan.id, asset_id, evidence)
             audit(conn, scope, "plan.append", plan.id)
+
+    @staticmethod
+    def _record_check(
+        conn, scope: Scope, plan_id: str, asset_id: str | None, evidence: Evidence
+    ) -> None:
+        role = access(conn, scope, True)
+        if evidence.allow_training and role != "owner":
+            raise Forbidden("Только владелец может разрешить обучение")
+        authorized = conn.execute(
+            """SELECT id FROM recognitions WHERE org=%s AND project=%s AND id=%s
+               AND asset_id=%s AND withdrawn_at IS NULL AND lane IN ('primary','canary','recheck')
+               AND layer_hash IS NOT NULL FOR SHARE""",
+            (scope.org, scope.project, evidence.prediction_id, asset_id),
+        ).fetchone()
+        if not authorized:
+            raise Missing("Результат отозван либо недоступен")
+        conn.execute(
+            """INSERT INTO plan_checks(org,project,plan_id,recognition_id,controls,actor,training_allowed,corrected,rule_version)
+            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                scope.org,
+                scope.project,
+                plan_id,
+                evidence.prediction_id,
+                json_value(evidence.measures),
+                scope.actor,
+                evidence.allow_training,
+                evidence.corrected,
+                evidence.rule_version,
+            ),
+        )
+        if evidence.allow_training:
+            conn.execute(
+                """INSERT INTO annotation_reviews(org,project,plan_id,state) VALUES(%s,%s,%s,'pending')""",
+                (scope.org, scope.project, plan_id),
+            )
+            audit(conn, scope, "training.allow", plan_id)
 
     def save_furniture(self, scope: Scope, furniture: FurnitureRevision) -> None:
         with self.db.transaction() as conn:

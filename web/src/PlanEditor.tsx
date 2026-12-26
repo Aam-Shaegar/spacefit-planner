@@ -11,6 +11,7 @@ import {
   type Snapshot,
 } from "./types"
 import { IconButton, Switch } from "./ui"
+import type { Layer } from "./Source"
 
 type EditorProps = {
   plan: Plan
@@ -21,7 +22,7 @@ type EditorProps = {
   selected?: string
   onSelect?: (id: string) => void
   onPlace?: (id: string, p: Position) => void
-  source?: string
+  source?: Layer
   mini?: boolean
   inline?: boolean
 }
@@ -56,7 +57,14 @@ export function PlanEditor({
   const [rotation, setRotation] = useState(0)
   const [full, setFull] = useState(false)
   const [layers, setLayers] = useState(false)
-  const [visible, setVisible] = useState({ zones: true, route: true, sizes: true, background: true })
+  const [visible, setVisible] = useState({
+    zones: true,
+    route: true,
+    sizes: true,
+    background: true,
+    walls: true,
+    furniture: true,
+  })
   const [preview, setPreview] = useState<Placement | null>(null)
   const drag = useRef<{ start: Point; pos: Placement; last: Position; changed: boolean } | null>(null)
   const arrow = useId()
@@ -64,11 +72,21 @@ export function PlanEditor({
   const scale = Math.max(w, h) / 4500
   const unit = mini ? Math.max(w, h) / 3000 : scale
   const wall = (mini ? 130 : 104) * unit
-  const outerPad = (mini ? 160 : inline ? 510 : 820) * scale
+  const calibration = plan.calibration
+  const support =
+    source && calibration
+      ? Math.max(
+          calibration.originPx[0] * calibration.xMmPx,
+          (source.widthPx - calibration.originPx[0]) * calibration.xMmPx - w,
+          calibration.originPx[1] * calibration.yMmPx - h,
+          (source.heightPx - calibration.originPx[1]) * calibration.yMmPx,
+        )
+      : 0
+  const outerPad = Math.max((mini ? 160 : inline ? 510 : 820) * scale, support * 1.14)
   const left = rotation % 180 ? h : w
   const top = rotation % 180 ? w : h
   const viewWidth = (left + outerPad * 2) / zoom
-  const viewHeight = (top + outerPad * (mini ? 2 : 1.55)) / zoom
+  const viewHeight = (top + outerPad * (mini || source ? 2 : 1.55)) / zoom
   const frame = [w / 2 - viewWidth / 2, h / 2 - viewHeight / 2, viewWidth, viewHeight].join(" ")
   const track = result?.trajectory || []
   const color = result?.status === "verified" ? "#088c71" : "#b4661e"
@@ -363,103 +381,116 @@ export function PlanEditor({
         </marker>
       </defs>
       <g ref={scene} transform={"rotate(" + rotation + " " + w / 2 + " " + h / 2 + ")"}>
-        {source && visible.background && (
-          <image href={source} width={w} height={h} preserveAspectRatio="none" opacity=".8" />
-        )}
-        {plan.rooms.map((room) => (
-          <g key={room.id}>
-            <polygon
-              points={pathPoints(room.outline)}
-              stroke="#313746"
-              strokeWidth={wall}
-              fill={source && visible.background ? "#fffbef44" : mini ? "#fffaf3" : "url(#floor)"}
-              strokeLinejoin="miter"
-            />
-          </g>
-        ))}
-        {plan.windows.map((window) => (
-          <g key={window.id}>
-            {[wall + 5, wall * 0.65, wall * 0.1].map((s, i) => (
-              <line
-                key={i}
-                x1={window.start[0]}
-                y1={h - window.start[1]}
-                x2={window.end[0]}
-                y2={h - window.end[1]}
-                stroke={["#5982a2", "#d8f1ff", "#709fbd"][i]}
-                strokeWidth={s}
-              />
-            ))}
-            {[0.33, 0.67].map((t) => {
-              const x = window.start[0] * (1 - t) + window.end[0] * t
-              const y = h - (window.start[1] * (1 - t) + window.end[1] * t)
-              return (
-                <rect
-                  key={t}
-                  x={x - 13 * unit}
-                  y={y - wall / 2}
-                  width={26 * unit}
-                  height={wall}
-                  fill="#698ea6"
-                  transform={
-                    "rotate(" + (window.start[0] === window.end[0] ? 90 : 0) + " " + x + " " + y + ")"
-                  }
-                />
-              )
-            })}
-          </g>
-        ))}
-        {plan.doors.map((d) => {
-          const [x, y] = d.start,
-            [j, k] = d.end
-          const a = (d.swing * d.angle * Math.PI) / 180
-          const ex = x + (j - x) * Math.cos(a) - (k - y) * Math.sin(a),
-            ey = y + (j - x) * Math.sin(a) + (k - y) * Math.cos(a)
-          const length = Math.hypot(j - x, k - y)
-          return (
-            <g key={d.id}>
-              <line x1={x} y1={h - y} x2={j} y2={h - k} stroke="#fffaf2" strokeWidth={wall + 3} />
-              {d.swing !== 0 && (
-                <path
-                  d={
-                    "M" +
-                    x +
-                    " " +
-                    (h - y) +
-                    " L" +
-                    ex +
-                    " " +
-                    (h - ey) +
-                    " A" +
-                    length +
-                    " " +
-                    length +
-                    " 0 0 " +
-                    (d.swing === 1 ? 1 : 0) +
-                    " " +
-                    j +
-                    " " +
-                    (h - k) +
-                    "Z"
-                  }
-                  fill="#f4ad5b35"
-                  stroke="#af7943"
-                  strokeWidth={11 * unit}
-                  strokeDasharray={36 * unit + " " + 18 * unit}
-                />
-              )}
-            </g>
-          )
-        })}
-        {plan.obstacles.map((o) => (
-          <polygon
-            key={o.id}
-            points={pathPoints(o.outline)}
-            fill="#c7c9d1"
-            stroke="#576070"
-            strokeWidth={15 * unit}
+        {source && visible.background && plan.calibration && (
+          <image
+            href={source.url}
+            x={-plan.calibration.originPx[0] * plan.calibration.xMmPx}
+            y={h - plan.calibration.originPx[1] * plan.calibration.yMmPx}
+            width={source.widthPx * plan.calibration.xMmPx}
+            height={source.heightPx * plan.calibration.yMmPx}
+            preserveAspectRatio="none"
+            opacity=".72"
           />
-        ))}
+        )}
+        <g
+          visibility={visible.walls ? "visible" : "hidden"}
+          opacity={source && visible.background ? 0.68 : 1}
+        >
+          {plan.rooms.map((room) => (
+            <g key={room.id}>
+              <polygon
+                points={pathPoints(room.outline)}
+                stroke="#313746"
+                strokeWidth={wall}
+                fill={source && visible.background ? "#fffbef44" : mini ? "#fffaf3" : "url(#floor)"}
+                strokeLinejoin="miter"
+              />
+            </g>
+          ))}
+          {plan.windows.map((window) => (
+            <g key={window.id}>
+              {[wall + 5, wall * 0.65, wall * 0.1].map((s, i) => (
+                <line
+                  key={i}
+                  x1={window.start[0]}
+                  y1={h - window.start[1]}
+                  x2={window.end[0]}
+                  y2={h - window.end[1]}
+                  stroke={["#5982a2", "#d8f1ff", "#709fbd"][i]}
+                  strokeWidth={s}
+                />
+              ))}
+              {[0.33, 0.67].map((t) => {
+                const x = window.start[0] * (1 - t) + window.end[0] * t
+                const y = h - (window.start[1] * (1 - t) + window.end[1] * t)
+                return (
+                  <rect
+                    key={t}
+                    x={x - 13 * unit}
+                    y={y - wall / 2}
+                    width={26 * unit}
+                    height={wall}
+                    fill="#698ea6"
+                    transform={
+                      "rotate(" + (window.start[0] === window.end[0] ? 90 : 0) + " " + x + " " + y + ")"
+                    }
+                  />
+                )
+              })}
+            </g>
+          ))}
+          {plan.doors.map((d) => {
+            const [x, y] = d.start,
+              [j, k] = d.end
+            const a = (d.swing * d.angle * Math.PI) / 180
+            const ex = x + (j - x) * Math.cos(a) - (k - y) * Math.sin(a),
+              ey = y + (j - x) * Math.sin(a) + (k - y) * Math.cos(a)
+            const length = Math.hypot(j - x, k - y)
+            return (
+              <g key={d.id}>
+                <line x1={x} y1={h - y} x2={j} y2={h - k} stroke="#fffaf2" strokeWidth={wall + 3} />
+                {d.swing !== 0 && (
+                  <path
+                    d={
+                      "M" +
+                      x +
+                      " " +
+                      (h - y) +
+                      " L" +
+                      ex +
+                      " " +
+                      (h - ey) +
+                      " A" +
+                      length +
+                      " " +
+                      length +
+                      " 0 0 " +
+                      (d.swing === 1 ? 1 : 0) +
+                      " " +
+                      j +
+                      " " +
+                      (h - k) +
+                      "Z"
+                    }
+                    fill="#f4ad5b35"
+                    stroke="#af7943"
+                    strokeWidth={11 * unit}
+                    strokeDasharray={36 * unit + " " + 18 * unit}
+                  />
+                )}
+              </g>
+            )
+          })}
+          {plan.obstacles.map((o) => (
+            <polygon
+              key={o.id}
+              points={pathPoints(o.outline)}
+              fill="#c7c9d1"
+              stroke="#576070"
+              strokeWidth={15 * unit}
+            />
+          ))}
+        </g>
         {!mini && visible.sizes && (
           <>
             {renderDimension(w, 0, -122 * unit, 0)}
@@ -487,7 +518,7 @@ export function PlanEditor({
             />
           </>
         )}
-        {output.map(draw)}
+        {visible.furniture && output.map(draw)}
         {!mini && displayTrack && midpoint && result?.clearanceMm && (
           <g transform={"translate(" + midpoint[0] + " " + midpoint[1] + ") scale(" + unit + ")"}>
             <rect
@@ -551,15 +582,20 @@ export function PlanEditor({
         </div>
         {layers && (
           <div className="layer-pop">
-            {(["sizes", "route", "zones", "background"] as const)
+            {(["walls", "sizes", "route", "furniture", "zones", "background"] as const)
               .filter((k) => k !== "background" || source)
               .map((k) => (
                 <Switch
                   key={k}
                   label={
-                    { sizes: "Размеры", route: "Маршрут", zones: "Зоны мебели", background: "Исходник" }[
-                      k
-                    ]
+                    {
+                      walls: "Стены и проёмы",
+                      furniture: "Мебель",
+                      sizes: "Размеры",
+                      route: "Маршрут",
+                      zones: "Зоны мебели",
+                      background: "Исходник",
+                    }[k]
                   }
                   checked={visible[k]}
                   onChange={(next) => setVisible({ ...visible, [k]: next })}

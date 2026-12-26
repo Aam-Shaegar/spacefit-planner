@@ -5,7 +5,7 @@ from threading import Event, Thread
 from time import monotonic
 
 from spacefit.adapters.report import Report
-from spacefit.bootstrap import object_store, search_worker
+from spacefit.bootstrap import object_store, search_worker, vision_worker
 from spacefit.config import Settings
 from spacefit.domain.search import Job
 from spacefit.repository.db import Database
@@ -21,6 +21,7 @@ class Worker:
         self.settings = settings
         self.search = search_worker(db)
         self.store = object_store(settings)
+        self.vision = vision_worker(db, settings, self.store) if self.store else None
         self.layouts = PgSearchRepository(db)
         self.projects = PgProjects(db)
         self.report = Report(os.getenv("SPACEFIT_FONT"))
@@ -30,6 +31,8 @@ class Worker:
             return self.search.run(job)
         if not self.store:
             raise Unavailable("Не подключено S3")
+        if job.kind == "extract" and self.vision:
+            return self.vision.run(job)
         if job.kind == "purge":
             self.store.purge(job.scope)
             return {"deleted": True}
@@ -65,6 +68,10 @@ class Worker:
                 result = self.perform(job)
             except (BadInput, Forbidden, Missing) as exc:
                 self.queue.fail(job, type(exc).__name__, retry=False)
+            except Unavailable as exc:
+                self.queue.fail(
+                    job, type(exc).__name__, retry=job.kind != "extract" or job.attempt < 2
+                )
             except Exception as exc:
                 logging.error("job=%s kind=%s error=%s", job.id, job.kind, type(exc).__name__)
                 self.queue.fail(job, type(exc).__name__)

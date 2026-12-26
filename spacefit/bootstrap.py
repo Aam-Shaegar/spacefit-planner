@@ -10,6 +10,7 @@ from psycopg_pool import PoolTimeout
 
 from spacefit.adapters.inspector import ProcessInspector
 from spacefit.adapters.mail import SmtpMail, TotpVerifier
+from spacefit.adapters.recognition import HttpExtractor
 from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
 from spacefit.geometry.solver import CpSatSolver
@@ -22,12 +23,14 @@ from spacefit.repository.db import Database
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
+from spacefit.repository.vision import PgVision
 from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
 from spacefit.service.identity import IdentityService
 from spacefit.service.placement import PlacementService
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService, SearchWorker
+from spacefit.service.vision import VisionService, VisionWorker
 from spacefit.transport.context import Services
 from spacefit.transport.http import create_app
 
@@ -63,6 +66,16 @@ def application(db: Database, settings: Settings) -> FastAPI:
     )
     factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
     services = Services(
+        vision=VisionService(
+            PgVision(db),
+            PgAssets(db),
+            store,
+            PgPlanRepository(db),
+            env.get("SPACEFIT_ML_VERSION", "") if env.get("SPACEFIT_ML_URL") else "",
+            env.get("SPACEFIT_ML_CANDIDATE_VERSION")
+            if env.get("SPACEFIT_ML_CANDIDATE_URL")
+            else None,
+        ),
         accounts=AccountService(PgAccounts(db), mail, factor, settings.origin),
         projects=ProjectService(
             PgCollaboration(db), PgPlanRepository(db), settings.origin, mail, store
@@ -93,6 +106,21 @@ def application(db: Database, settings: Settings) -> FastAPI:
 
         app.mount("/", StaticFiles(directory=directory), name="web")
     return app
+
+
+def vision_worker(db: Database, settings: Settings, store: S3Store) -> VisionWorker:
+    clients = []
+    for prefix in ("SPACEFIT_ML", "SPACEFIT_ML_CANDIDATE"):
+        if address := os.getenv(prefix + "_URL"):
+            clients.append(
+                HttpExtractor(
+                    address,
+                    os.environ["SPACEFIT_ML_KEY"],
+                    os.environ[prefix + "_VERSION"],
+                    settings.environment == "development",
+                )
+            )
+    return VisionWorker(PgVision(db), PgAssets(db), store, tuple(clients))
 
 
 def search_worker(db: Database) -> SearchWorker:

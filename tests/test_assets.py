@@ -1,5 +1,4 @@
 import io
-import os
 
 import httpx
 import pytest
@@ -52,17 +51,6 @@ def test_keys_and_lifetime(scope):
     for name in ("", "a/../b", "/a", "foo//b"):
         with pytest.raises(ValueError):
             S3Store.path(scope, name)
-
-
-@pytest.fixture
-def s3():
-    if not os.getenv("SPACEFIT_S3_ENDPOINT") or not os.getenv("SPACEFIT_S3_BUCKET", "").endswith(
-        "-test"
-    ):
-        pytest.skip("Требуется локальное хранилище S3")
-    return S3Store(
-        *(os.environ[f"SPACEFIT_S3_{key}"] for key in ("ENDPOINT", "BUCKET", "ACCESS", "SECRET"))
-    )
 
 
 @pytest.mark.integration

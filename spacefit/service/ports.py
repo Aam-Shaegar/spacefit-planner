@@ -12,6 +12,7 @@ from spacefit.domain.search import (
     Unit,
     Versions,
 )
+from spacefit.domain.vision import Crop
 
 
 class PlanRepository(Protocol):
@@ -43,7 +44,11 @@ class BlobStore(Protocol):
 
 
 class Extractor(Protocol):
-    def extract(self, scope: Scope, url: str, page: int) -> Extraction: ...
+    version: str
+
+    def extract(
+        self, scope: Scope, url: str, page: int, *, digest: str, crop: Crop
+    ) -> Extraction: ...
 
 
 class PlacementSolver(Protocol):

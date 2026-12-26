@@ -17,7 +17,7 @@ def main() -> None:
     parser.add_argument("--count", type=int, default=4)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=51880, type=int)
-    parser.add_argument("--kinds", default="search,export,purge")
+    parser.add_argument("--kinds", default="search,export,purge,extract")
     args = parser.parse_args()
     settings = Settings.load()
     if args.action == "migrate":

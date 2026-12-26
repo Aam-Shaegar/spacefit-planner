@@ -9,6 +9,7 @@ from spacefit.service.assets import AssetService
 from spacefit.service.identity import IdentityService, authorize
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService
+from spacefit.service.vision import VisionService
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class Services:
     projects: ProjectService
     assets: AssetService | None
     accounts: AccountService
+    vision: VisionService
 
 
 def session(request: Request) -> SessionInfo:
