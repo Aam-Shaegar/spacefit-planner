@@ -1,6 +1,7 @@
 from time import monotonic
 
 from spacefit.domain.model import Layout, Status, Violation
+from spacefit.domain.proof import impossible
 from spacefit.domain.search import Problem
 from spacefit.service.errors import Unavailable
 from spacefit.service.ports import LayoutValidator, PlacementSolver
@@ -29,6 +30,9 @@ class PlacementService:
                     code="unchecked", message="Обведите комнату и проверьте масштаб по двум осям."
                 ),
             )
+        proof = impossible(problem)
+        if proof:
+            return failure(problem, Status.CONFLICT, proof)
         deadline = monotonic() + seconds
         best: Layout | None = None
         rejected: Layout | None = None
