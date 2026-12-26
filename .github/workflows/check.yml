@@ -1,0 +1,19 @@
+name: Проверка SpaceFit
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_guard.py
+      - run: python scripts/guard.py history
+      - run: python scripts/guard.py index
+      - run: git archive -o /tmp/source.zip HEAD && python scripts/guard.py archive /tmp/source.zip
