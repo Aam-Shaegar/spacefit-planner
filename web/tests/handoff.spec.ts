@@ -43,3 +43,28 @@ test("Администратор согласует и отзывает пере
     await app.close()
   }
 })
+
+test("После отказа начальной загрузки кабинет разрешает обновление без потери входа", async ({
+  page,
+}) => {
+  test.skip(!process.env.SPACEFIT_TEST_DSN, "Требуется PostgreSQL")
+  const app = await server()
+  try {
+    await page.route(
+      "**/api/v1/admin/setup",
+      (route) => route.fulfill({ status: 503, json: { detail: "Настройки временно недоступны" } }),
+      { times: 1 },
+    )
+    await app.openAdmin(page)
+    const cabinet = page.getByRole("dialog", { name: /^Кабинет/ })
+    const settings = cabinet.getByRole("button", { name: "Настройки", exact: true })
+    await expect(cabinet.getByRole("alert")).toHaveText("Настройки временно недоступны")
+    await expect(settings).toBeDisabled()
+    await activate(cabinet.getByRole("button", { name: "Обновить кабинет" }))
+    await activate(settings)
+    await expect(cabinet.getByText("Передача каталога и приостановка доступа")).toBeVisible()
+    await expect(cabinet.getByRole("alert")).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})

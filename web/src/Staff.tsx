@@ -31,6 +31,9 @@ export function Staff({ user, update, close }: Props) {
   )
   const [mounted, mount] = useState(valid)
   useEffect(() => {
+    if (valid && !busy) mount(true)
+  }, [valid, busy])
+  useEffect(() => {
     if (!valid || !user.elevatedUntil) return
     const handle = window.setTimeout(
       () => validate(false),
@@ -85,7 +88,6 @@ export function Staff({ user, update, close }: Props) {
             const next = await api<Session>("/session", "POST")
             update(next)
             validate(next.elevated)
-            mount(next.elevated)
             if (mounted && next.elevated)
               return "Доступ восстановлен. Проверьте данные и повторите незавершённое действие."
           })

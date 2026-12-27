@@ -164,7 +164,12 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
             {tabs.map((name) => {
               const Icon = icons[name]
               return (
-                <button key={name} onClick={() => go(name)} aria-pressed={name === tab} disabled={busy}>
+                <button
+                  key={name}
+                  onClick={() => go(name)}
+                  aria-pressed={name === tab}
+                  disabled={busy || !data}
+                >
                   <Icon size={17} strokeWidth={1.8} />
                   {name}
                   {name === "Ошибки" && data?.openIssues ? <span>{data.openIssues}</span> : null}

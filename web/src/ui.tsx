@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from "react"
 import { BadgeCheck, CircleAlert, CircleHelp, LoaderCircle, Ruler, X } from "lucide-react"
 import { names, type Status } from "./types"
 
@@ -32,7 +39,7 @@ export function Modal({
   wide?: boolean
 }) {
   const element = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = element.current!
     dialog.showModal()
     return () => dialog.close()
