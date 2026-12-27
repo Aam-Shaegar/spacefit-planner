@@ -24,7 +24,9 @@ def json_value(value: Value) -> Jsonb:
     return Jsonb(value.model_dump(mode="json", by_alias=True))
 
 
-def migrate(dsn: str, *, installation: tuple[str, str] | None = None) -> list[str]:
+def migrate(
+    dsn: str, *, installation: tuple[str, str] | None = None, existing: bool = False
+) -> list[str]:
     applied = []
     with psycopg.connect(dsn) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('spacefit.migrations'))")
@@ -34,6 +36,8 @@ def migrate(dsn: str, *, installation: tuple[str, str] | None = None) -> list[st
             ).fetchone()
             if not schema or schema[0] != "public":
                 raise ValueError("Для отдельной установки нужна схема public")
+            if existing and not schema[2]:
+                raise ValueError("Сначала восстановите базу этой установки")
             if schema[2] and (
                 not schema[1]
                 or conn.execute("SELECT org,instance FROM spacefit_installation").fetchall()

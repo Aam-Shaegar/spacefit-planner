@@ -212,6 +212,26 @@ def main() -> None:
         const=Path("-"),
         help="Настроить отдельный приёмочный стенд",
     )
+    archive = commands.add_parser("seal", help="Зашифровать активные настройки для переноса")
+    archive.add_argument("org")
+    archive.add_argument("--output", type=Path, required=True)
+    archive.add_argument("--recipient", type=Path, required=True)
+    restore = commands.add_parser(
+        "unseal", help="Восстановить профиль в новом каталоге без запуска"
+    )
+    restore.add_argument("org")
+    restore.add_argument("--archive", type=Path, required=True)
+    restore.add_argument("--identity", type=Path, required=True)
+    restore.add_argument("--sha256", required=True)
+    restore.add_argument(
+        "--infrastructure", type=Path, help="Закрытый JSON новых подключений к инфраструктуре"
+    )
+    restore.add_argument("--ca-file", type=Path)
+    restore.add_argument("--port", type=int)
+    restore.add_argument("--subnet")
+    restore.add_argument(
+        "--check", action="store_true", help="Только проверить архив без записи профиля"
+    )
     for task, help_text in (
         ("up", "Собрать и запустить, при необходимости обновить"),
         ("connections", "Проверить и подключить CRM, оплату и источники квартир"),
@@ -266,6 +286,27 @@ def main() -> None:
             )
             print("Создан закрытый профиль", profile.org, profile.mode)
             return
+        if args.action == "unseal":
+            from scripts.profile_vault import unseal
+
+            restored = unseal(
+                home,
+                args.org,
+                args.archive,
+                args.identity,
+                args.sha256,
+                customer=read_customer(args.infrastructure) if args.infrastructure else None,
+                ca_file=args.ca_file,
+                port=args.port,
+                subnet=args.subnet,
+                check=args.check,
+            )
+            if args.check:
+                print("Архив профиля проверен", restored.org, restored.mode)
+                return
+            print("Восстановлен профиль", restored.org, restored.mode)
+            print("До запуска сверьте базу, хранилище, доступы и остановите исходные процессы.")
+            return
         stack = load(home, args.org)
         if (stack.root / "switch.json").exists():
             from scripts.connections import recover_switch
@@ -274,6 +315,11 @@ def main() -> None:
                 recover_switch(stack)
             elif args.action not in ("status", "stop"):
                 raise ValueError("Прервано переключение подключений. Сначала выполните up.")
+        if args.action == "seal":
+            from scripts.profile_vault import seal
+
+            print(json.dumps(seal(stack, args.output, args.recipient)))
+            return
         if args.action == "connections":
             from scripts.connections import activate_changes, prepare, show, undo
 

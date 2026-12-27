@@ -164,6 +164,8 @@ class Stack:
         else:
             command = ["run", "--rm", "-T", "--entrypoint", "python", component]
         command.extend(["-m", "spacefit.commission", component, "--instance", self.app.project])
+        if component == "migrate" and self.app.restored:
+            command.append("--existing")
         if component == "manage":
             command.extend(["--name", self.app.name])
         return json.loads(self.compose(*command, capture=True).splitlines()[-1])

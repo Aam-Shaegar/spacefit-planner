@@ -183,7 +183,10 @@ def test_bound_database_allows_only_same_installation():
         with psycopg.connect(dsn) as conn:
             assert conn.execute("SELECT to_regclass('schema_changes')").fetchone() == (None,)
             conn.execute("DROP TABLE unrelated")
+        with pytest.raises(ValueError, match="восстановите базу"):
+            migrate(dsn, installation=binding, existing=True)
         assert "016_installation.sql" in migrate(dsn, installation=binding)
+        assert not migrate(dsn, installation=binding, existing=True)
         assert not migrate(dsn, installation=binding)
         for other in (("hill", "instance"), ("lake", "another")):
             with pytest.raises(ValueError):

@@ -144,6 +144,7 @@ AccessDirectory = Annotated[str, Field(pattern=r"^access(-[a-f0-9]{20})?$")]
 
 
 class Installation(Strict):
+    restored: bool = Field(default=False, strict=True)
     access: AccessDirectory = "access"
     previous_access: AccessDirectory | None = None
     format: Literal[1] = 1
@@ -175,7 +176,7 @@ class Installation(Strict):
 
         if self.access == self.previous_access or (
             self.mode == "development"
-            and (self.access != "access" or self.previous_access is not None)
+            and (self.access != "access" or self.previous_access is not None or self.restored)
         ):
             raise ValueError("Проверьте версию подключений")
         if self.subnet:
@@ -249,8 +250,11 @@ def write_private(path: Path, value: dict | str, *, mount: bool = False) -> None
 def certificate_bundle(path: Path) -> str:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1048576:
         raise ValueError("Укажите файл открытых сертификатов в формате PEM до 1 МиБ")
+    return public_bundle(path.read_bytes())
+
+
+def public_bundle(source: bytes) -> str:
     try:
-        source = path.read_bytes()
         certificates = x509.load_pem_x509_certificates(source)
         now = datetime.now(UTC)
         if not certificates or len(certificates) > 256:
@@ -333,8 +337,7 @@ def inputs(customer: Customer | None) -> tuple[Postgres, Storage]:
     )
 
 
-def create(
-    home: Path,
+def layout(
     org: str,
     name: str,
     port: int,
@@ -342,13 +345,12 @@ def create(
     mode: Mode = "development",
     customer: Customer | None = None,
     subnet: str | None = None,
-    ca_file: Path | None = None,
-) -> Installation:
+    bundle: str = "",
+) -> tuple[Installation, dict[str, dict | str]]:
     if (mode == "development") != (customer is None):
         raise ValueError("Для рабочей установки и стенда нужны отдельные параметры")
-    if ca_file is not None and not customer:
+    if bundle and not customer:
         raise ValueError("Сертификаты подключений нужны только для внешних служб")
-    bundle = certificate_bundle(ca_file) if ca_file is not None else ""
     db, store = inputs(customer)
     profile = Installation(
         org=org,
@@ -373,25 +375,6 @@ def create(
         subnet=subnet,
         authority=sha256(bundle.encode("ascii")).hexdigest() if bundle else None,
     )
-    home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    secure_directory(home)
-    destination = home / org
-    if destination.exists() or destination.is_symlink():
-        raise ValueError("Профиль уже создан. Для запуска используйте up.")
-    for candidate in home.glob("*/profile.json"):
-        if candidate.parent.name.startswith("."):
-            continue
-        known = read_profile(home, candidate.parent.name)
-        if (
-            known.subnet
-            and profile.subnet
-            and IPv4Network(known.subnet).overlaps(IPv4Network(profile.subnet))
-        ):
-            raise ValueError("Подсеть уже занята")
-        if known.port == profile.port or known.origin == profile.origin:
-            raise ValueError("Порт или адрес уже выделен другой организации")
-        if customer and (known.bucket_url, known.bucket) == (store.endpoint, store.bucket):
-            raise ValueError("Выделите отдельный бакет")
     owner = db.connection(True, development=not customer, authority=bool(bundle))
     app = db.connection(False, development=not customer, authority=bool(bundle))
     shared = {"SPACEFIT_CONTACT_KEY": token_urlsafe(40)}
@@ -422,15 +405,62 @@ def create(
         files["storage"] = (
             '"' + store.access.get_secret_value() + "," + store.secret.get_secret_value() + '"'
         )
+    return profile, files
+
+
+def persist(home: Path, profile: Installation, files: dict[str, dict | str]) -> Installation:
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    secure_directory(home)
+    destination = home / profile.org
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("Профиль уже создан. Для запуска используйте up.")
+    for candidate in home.glob("*/profile.json"):
+        if candidate.parent.name.startswith("."):
+            continue
+        known = read_profile(home, candidate.parent.name)
+        if (
+            known.subnet
+            and profile.subnet
+            and IPv4Network(known.subnet).overlaps(IPv4Network(profile.subnet))
+        ):
+            raise ValueError("Подсеть уже занята")
+        if known.port == profile.port or known.origin == profile.origin:
+            raise ValueError("Порт или адрес уже выделен другой организации")
+        if known.project == profile.project:
+            raise ValueError("Этот экземпляр уже зарегистрирован")
+        if profile.mode != "development" and (known.bucket_url, known.bucket) == (
+            profile.bucket_url,
+            profile.bucket,
+        ):
+            raise ValueError("Выделите отдельный бакет")
     with tempfile.TemporaryDirectory(dir=home, prefix=".new-") as stage:
         root = Path(stage)
-        access = root / "access"
+        access = root / profile.access
         access.mkdir(mode=0o700)
         for file, data in files.items():
             write_private(access / file, data, mount=True)
         write_private(root / "profile.json", profile.model_dump(mode="json"))
+        check_access(root, profile)
         root.rename(destination)
     return profile
+
+
+def create(
+    home: Path,
+    org: str,
+    name: str,
+    port: int,
+    *,
+    mode: Mode = "development",
+    customer: Customer | None = None,
+    subnet: str | None = None,
+    ca_file: Path | None = None,
+) -> Installation:
+    bundle = certificate_bundle(ca_file) if ca_file is not None else ""
+    profile, files = layout(
+        org, name, port, mode=mode, customer=customer, subnet=subnet, bundle=bundle
+    )
+    return persist(home, profile, files)
 
 
 def questionnaire() -> Customer:

@@ -101,6 +101,7 @@ def main() -> None:
     parser.add_argument("component", choices=["migrate", "manage", "api", "worker"])
     parser.add_argument("--instance", required=True)
     parser.add_argument("--name")
+    parser.add_argument("--existing", action="store_true")
     args = parser.parse_args()
     read_secrets(args.component)
     settings = Settings.load()
@@ -108,7 +109,11 @@ def main() -> None:
     org = TypeAdapter(Identifier).validate_python(settings.tenant)
     report: dict
     if args.component == "migrate":
-        report = {"migrations": migrate(settings.dsn, installation=(org, instance))}
+        report = {
+            "migrations": migrate(
+                settings.dsn, installation=(org, instance), existing=args.existing
+            )
+        }
     elif args.component == "manage":
         with closing(Database(settings.dsn)) as db:
             report = ensure(db, org, instance, TypeAdapter(Name).validate_python(args.name))

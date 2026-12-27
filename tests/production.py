@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 import shutil
+import subprocess
 from dataclasses import replace
 from ipaddress import IPv4Network
 from pathlib import Path
@@ -14,6 +15,7 @@ from scripts.company_stack import ROOT, Stack, build, images, revision
 from scripts.connections import activate_changes, prepare, show, undo
 from scripts.install_config import Customer, create, read_profile, write_private
 from scripts.local import free_port
+from scripts.profile_vault import seal, unseal
 from tests.certificates import certificate_pair
 from tests.test_connections import proposal
 from tests.test_installer import customer
@@ -104,6 +106,27 @@ def provision_database(stack: Rehearsal, raw: dict) -> None:
     )
 
 
+def move(stack: Rehearsal) -> Rehearsal:
+    source = stack.root.parent
+    vault = source.parent
+    identity = vault / "test.agekey"
+    key = vault / "public"
+    for args in (["-o", str(identity)], ["-y", "-o", str(key), str(identity)]):
+        subprocess.run(["age-keygen", *args], check=True, capture_output=True)
+    path = vault / "backup.age"
+    receipt = seal(replace(stack, app=read_profile(source, stack.app.org)), path, key)
+    new_home = vault / "moved"
+    profile = unseal(new_home, stack.app.org, path, identity, receipt["sha256"])
+    assert profile.authority and profile.restored and profile.org == stack.app.org
+    result = replace(stack, app=profile, root=new_home / profile.org)
+    stack.compose("stop", "api", "worker")
+    checked = deploy(result)
+    assert checked["activated"] and not checked["pending"] and not checked["migrations"]
+    assert checked["api"]["enrollment"] and checked["api"]["smtp"]
+    assert checked["worker"]["jobs"] and checked["worker"]["storage"]
+    return result
+
+
 def check(stack: Rehearsal, raw: dict) -> dict:
     stack.compose("up", "--wait", "-d", "--wait-timeout", "120", "database", "objects", "office")
     provision_database(stack, raw)
@@ -181,6 +204,7 @@ def check(stack: Rehearsal, raw: dict) -> dict:
         == "checked"
     )
     assert undo(fresh)["activated"]
+    stack = move(stack)
     assert (
         stack.compose(
             "exec",
@@ -194,6 +218,8 @@ def check(stack: Rehearsal, raw: dict) -> dict:
         == "checked"
     )
     return {
+        "profileRecovery": True,
+        "enrollmentRestored": True,
         "connectorsSwitched": True,
         "activeProfileProtected": True,
         "connectorsRestored": True,
