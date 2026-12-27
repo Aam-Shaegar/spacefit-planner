@@ -17,6 +17,7 @@ from spacefit.service.monitoring import Telemetry
 from spacefit.service.operations import Operations
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService
+from spacefit.service.team import TeamService
 from spacefit.service.vision import VisionService
 from spacefit.service.visits import LeadService
 from spacefit.service.widget import Widgets
@@ -46,6 +47,7 @@ class Services:
     projects: ProjectService
     assets: AssetService | None
     accounts: AccountService
+    team: TeamService
     vision: VisionService
     catalog: CatalogSync
     drawings: DrawingImport | None

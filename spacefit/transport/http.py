@@ -27,6 +27,7 @@ from spacefit.transport.company import company_routes
 from spacefit.transport.context import Services, editable, project, session
 from spacefit.transport.contract import Failure, SpaceFitAPI
 from spacefit.transport.operations import operations_routes
+from spacefit.transport.team import team_routes
 from spacefit.transport.vision import recognition_routes
 from spacefit.transport.visits import visit_routes
 from spacefit.transport.widget import widget_routes
@@ -62,7 +63,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
         },
         title="SpaceFit",
-        version="1.9.0",
+        version="1.10.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
@@ -199,6 +200,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
 
     app.include_router(routes(services))
     app.include_router(company_routes(services))
+    app.include_router(team_routes(services))
     app.include_router(operations_routes(services))
     app.include_router(widget_routes(services))
     app.include_router(visit_routes(services))

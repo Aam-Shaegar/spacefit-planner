@@ -889,6 +889,7 @@ dependencies = [
 [package.optional-dependencies]
 api = [
     { name = "boto3" },
+    { name = "cryptography" },
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -935,6 +936,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", marker = "extra == 'api'", specifier = ">=1.40,<2" },
+    { name = "cryptography", marker = "extra == 'api'", specifier = ">=46,<52" },
     { name = "email-validator", marker = "extra == 'api'", specifier = ">=2.2,<3" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.120,<1" },
     { name = "fastapi", marker = "extra == 'inference'", specifier = ">=0.120,<1" },

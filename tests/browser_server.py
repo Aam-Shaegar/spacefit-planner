@@ -12,6 +12,7 @@ from threading import Event, Thread
 import httpx
 import pyotp
 import uvicorn
+from cryptography.fernet import Fernet
 
 from spacefit.bootstrap import application
 from spacefit.config import Settings
@@ -88,6 +89,7 @@ def serve(
     with db.transaction() as conn:
         actor = grant(conn, "north", email, "admin")
     secret = pyotp.random_base32()
+    os.environ["SPACEFIT_ENROLLMENT_KEY"] = Fernet.generate_key().decode()
     os.environ["SPACEFIT_TOTP_KEYS"] = json.dumps({"north/" + actor: secret})
     stop = Event()
     worker = Worker(db, settings)
@@ -150,6 +152,15 @@ def serve(
                 print(re.search(r"#login=([\w-]+)", mail.messages[-1])[1], flush=True)
             if command.strip() == "contact":
                 print(re.search(r"Код ([0-9]{6})", mail.messages[-1])[1], flush=True)
+            if re.fullmatch(r"factor [A-Z2-7]{32}", command.strip()):
+                if time.time() % 30 > 27:
+                    time.sleep(30.1 - time.time() % 30)
+                print(pyotp.TOTP(command.split()[1]).now(), flush=True)
+            if command.strip() == "expire":
+                with db.transaction() as conn:
+                    conn.execute("UPDATE sessions SET elevated_until=NULL WHERE actor=%s", (actor,))
+                    conn.execute("UPDATE org_roles SET last_factor=NULL WHERE actor=%s", (actor,))
+                print("expired", flush=True)
             if command.strip() == "code":
                 if time.time() % 30 > 27:
                     time.sleep(30.1 - time.time() % 30)

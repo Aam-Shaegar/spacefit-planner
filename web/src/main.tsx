@@ -428,6 +428,7 @@ function App() {
       user = await api<Session>(sessionUrl, "POST")
     }
     setInfo(user)
+    if (user.staffInvited && !info) open("account")
     if (paymentReturn && !info) {
       history.replaceState(null, "", location.pathname + location.search)
       open("account")
@@ -950,6 +951,10 @@ function App() {
       {modal === "account" && (
         <Profile
           info={info}
+          joined={(user) => {
+            setInfo(user)
+            open("staff")
+          }}
           keepDraft={dirty || info.projects.some((p) => Boolean(draftStore.getItem(keyFor(p.id))))}
           onClose={close}
           logout={async () => {

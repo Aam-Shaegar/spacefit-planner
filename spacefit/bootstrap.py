@@ -36,6 +36,7 @@ from spacefit.repository.monitoring import PgMonitoring
 from spacefit.repository.operations import PgOperations
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
+from spacefit.repository.team import PgTeam
 from spacefit.repository.vision import PgVision
 from spacefit.repository.widget import PgWidgets
 from spacefit.service.access import AccountService
@@ -52,6 +53,7 @@ from spacefit.service.partners import Profiles
 from spacefit.service.placement import PlacementService
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService, SearchWorker
+from spacefit.service.team import TeamService
 from spacefit.service.vision import VisionService, VisionWorker
 from spacefit.service.visits import LeadService
 from spacefit.service.widget import Widgets
@@ -103,7 +105,9 @@ def application(db: Database, settings: Settings) -> FastAPI:
     store = object_store(settings)
     env = os.environ
     mail = mail_service(settings)
-    factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
+    factor = TotpVerifier(
+        json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")), env.get("SPACEFIT_ENROLLMENT_KEY", "")
+    )
     runtime = Runtime(
         baseline=env.get("SPACEFIT_ML_VERSION") if env.get("SPACEFIT_ML_URL") else None,
         candidate=env.get("SPACEFIT_ML_CANDIDATE_VERSION")
@@ -157,6 +161,7 @@ def application(db: Database, settings: Settings) -> FastAPI:
             runtime.candidate,
             runtime.artifact,
         ),
+        team=TeamService(PgTeam(db), factor, bool(mail.host)),
         accounts=AccountService(PgAccounts(db), mail, factor, settings.origin),
         projects=ProjectService(
             PgCollaboration(db), PgPlanRepository(db), settings.origin, mail, store

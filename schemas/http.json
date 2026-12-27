@@ -1060,6 +1060,21 @@
         "title": "Choice",
         "type": "object"
       },
+      "Claim": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[a-zA-Z0-9_-]{32}$",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "Claim",
+        "type": "object"
+      },
       "Cohort": {
         "additionalProperties": false,
         "properties": {
@@ -1222,6 +1237,27 @@
           "version"
         ],
         "title": "Configuration",
+        "type": "object"
+      },
+      "Confirm": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "id"
+        ],
+        "title": "Confirm",
         "type": "object"
       },
       "Contact": {
@@ -1673,6 +1709,31 @@
           "p95UpperMs"
         ],
         "title": "Endpoint",
+        "type": "object"
+      },
+      "Enrollment": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "qr": {
+            "title": "Qr",
+            "type": "string"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "seed",
+          "qr"
+        ],
+        "title": "Enrollment",
         "type": "object"
       },
       "Event": {
@@ -2629,6 +2690,49 @@
         "title": "Invitation",
         "type": "object"
       },
+      "Issued": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "editor",
+              "sales",
+              "annotator"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "role",
+          "id",
+          "expiresAt",
+          "code"
+        ],
+        "title": "Issued",
+        "type": "object"
+      },
       "Item": {
         "additionalProperties": false,
         "properties": {
@@ -3281,6 +3385,32 @@
           "statement"
         ],
         "title": "Monitor",
+        "type": "object"
+      },
+      "NewMember": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "editor",
+              "sales",
+              "annotator"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "NewMember",
         "type": "object"
       },
       "NewUnit": {
@@ -5816,6 +5946,18 @@
             "title": "Elevated",
             "type": "boolean"
           },
+          "elevatedUntil": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elevateduntil"
+          },
           "email": {
             "anyOf": [
               {
@@ -5869,6 +6011,11 @@
                 "type": "null"
               }
             ]
+          },
+          "staffInvited": {
+            "default": false,
+            "title": "Staffinvited",
+            "type": "boolean"
           },
           "theme": {
             "additionalProperties": true,
@@ -6813,6 +6960,28 @@
         "title": "Tariff",
         "type": "object"
       },
+      "TeamList": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            },
+            "title": "Pending",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "pending"
+        ],
+        "title": "TeamList",
+        "type": "object"
+      },
       "Theme": {
         "additionalProperties": false,
         "properties": {
@@ -6824,6 +6993,44 @@
           }
         },
         "title": "Theme",
+        "type": "object"
+      },
+      "Ticket": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "editor",
+              "sales",
+              "annotator"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "role",
+          "id",
+          "expiresAt"
+        ],
+        "title": "Ticket",
         "type": "object"
       },
       "TrialBoard": {
@@ -7529,7 +7736,7 @@
   },
   "info": {
     "title": "SpaceFit",
-    "version": "1.9.0"
+    "version": "1.10.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8978,6 +9185,118 @@
         "summary": "Previous Setup"
       }
     },
+    "/api/v1/admin/staff-invites": {
+      "get": {
+        "operationId": "list_staff_invites_api_v1_admin_staff_invites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "List Staff Invites"
+      },
+      "post": {
+        "operationId": "create_staff_invite_api_v1_admin_staff_invites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Create Staff Invite"
+      }
+    },
+    "/api/v1/admin/staff-invites/{key}": {
+      "delete": {
+        "operationId": "cancel_staff_invite_api_v1_admin_staff_invites__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Cancel Staff Invite"
+      }
+    },
     "/api/v1/admin/trials": {
       "get": {
         "operationId": "dashboard_api_v1_admin_trials_get",
@@ -9448,6 +9767,85 @@
           }
         ],
         "summary": "Factor"
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "register_factor_api_v1_auth_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Claim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrollment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Register Factor"
+      }
+    },
+    "/api/v1/auth/register/confirm": {
+      "post": {
+        "operationId": "confirm_factor_api_v1_auth_register_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Confirm Factor"
       }
     },
     "/api/v1/auth/verify": {

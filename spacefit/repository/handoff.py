@@ -196,7 +196,7 @@ class PgCustody:
             state = activity(conn, org)
             ensure_quiet(state)
             conn.execute("UPDATE organizations SET enabled=false WHERE id=%s", (org,))
-            for table in ("sessions", "challenges", "invitations", "email_codes"):
+            for table in ("sessions", "challenges", "invitations", "email_codes", "staff_invites"):
                 conn.execute(
                     sql.SQL("DELETE FROM {} WHERE org=%s").format(sql.Identifier(table)), (org,)
                 )

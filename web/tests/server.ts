@@ -37,6 +37,19 @@ export async function server(withModels = false, empty = false) {
       child.stdin.write("trace\n")
       return JSON.parse(await read())
     },
+    async factor(secret: string) {
+      child.stdin.write("factor " + secret + "\n")
+      return read()
+    },
+    async expire() {
+      child.stdin.write("expire\n")
+      if ((await read()) !== "expired") throw Error("Сеанс не истёк")
+    },
+    async renew(page: Page) {
+      child.stdin.write("code\n")
+      await page.getByLabel("Одноразовый код").fill(await read())
+      await page.getByRole("button", { name: "Подтвердить вход" }).click()
+    },
     async contact() {
       child.stdin.write("contact\n")
       return read()

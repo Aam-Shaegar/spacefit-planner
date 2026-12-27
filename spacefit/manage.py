@@ -1,12 +1,16 @@
 import argparse
+import sys
 
 from pydantic import EmailStr, TypeAdapter
 
 from spacefit.config import Settings
 from spacefit.domain.model import Identifier, Name
+from spacefit.domain.team import FirstInvite
 from spacefit.repository.db import Database
 from spacefit.repository.staff import grant, provision
+from spacefit.repository.team import PgTeam
 from spacefit.runtime import read_secrets
+from spacefit.service.errors import Conflict, Missing
 
 
 def main() -> None:
@@ -18,6 +22,10 @@ def main() -> None:
     admin = commands.add_parser("first-admin")
     admin.add_argument("--org", required=True)
     admin.add_argument("--email", required=True)
+    invite = commands.add_parser("first-invite")
+    invite.add_argument("--org", required=True)
+    recovery = commands.add_parser("recover-admin")
+    recovery.add_argument("--org", required=True)
     args = cli.parse_args()
     org = TypeAdapter(Identifier).validate_python(args.org)
     read_secrets("manage")
@@ -26,6 +34,17 @@ def main() -> None:
         if args.action == "tenant":
             provision(db, org, TypeAdapter(Name).validate_python(args.name))
             print("Организация создана")
+        elif args.action in {"first-invite", "recover-admin"}:
+            try:
+                first = FirstInvite.model_validate_json(sys.stdin.buffer.read(4096))
+                PgTeam(db).first(
+                    org, first.email, first.code, recover=args.action == "recover-admin"
+                )
+            except ValueError:
+                cli.error("Передайте адрес и новый код приглашения через стандартный ввод")
+            except (Conflict, Missing):
+                cli.error("Проверьте организацию, адрес и число действующих администраторов")
+            print("Первое приглашение доступно в течение 24 часов")
         else:
             email = TypeAdapter(EmailStr).validate_python(args.email)
             with db.transaction() as conn:

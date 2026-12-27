@@ -123,6 +123,8 @@ export type Session = {
   projects: { id: string; name: string; role: "owner" | "viewer" | "editor"; expiresAt: string | null }[]
   role: "admin" | "editor" | "sales" | "annotator" | null
   elevated: boolean
+  elevatedUntil?: string | null
+  staffInvited?: boolean
   catalogRevision: string
   widgetComplex: string | null
   variant: "standard" | "widget" | null

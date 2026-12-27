@@ -45,6 +45,8 @@ def create_project(
 def session_info(conn: Connection, token: str) -> SessionInfo | None:
     row = conn.execute(
         """SELECT s.actor,s.org,s.elevated_until,s.widget_complex,p.email,r.role,o.name,s.participant,
+        EXISTS(SELECT 1 FROM staff_invites i WHERE i.org=s.org AND i.email=p.email
+        AND i.expires_at>now() AND p.verified_at IS NOT NULL AND s.widget_complex IS NULL AND r.role IS NULL) AS staff_invited,
         CASE WHEN s.widget_complex IS NOT NULL THEN coalesce(v.variant,'widget') END AS variant,
         o.theme,o.experience,o.catalog_revision FROM sessions s JOIN people p ON p.id=s.actor
         JOIN organizations o ON o.id=s.org
@@ -74,6 +76,7 @@ def session_info(conn: Connection, token: str) -> SessionInfo | None:
         else 0,
         projects=tuple(ProjectInfo.model_validate(p) for p in projects),
         elevated=bool(until and until > datetime.now(UTC)),
+        elevated_until=until,
     )
 
 

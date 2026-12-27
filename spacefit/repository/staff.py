@@ -63,6 +63,11 @@ def grant(conn: Connection, org: str, email: str, role: str | None, by: Scope | 
     conn.execute(
         "DELETE FROM project_access WHERE org=%s AND actor=%s AND project='catalog'", (org, actor)
     )
+    conn.execute(
+        """DELETE FROM staff_invites WHERE org=%s AND
+        (email=%s OR (issuer=%s AND %s) OR (issuer IS NULL AND %s))""",
+        (org, email.casefold(), actor, role != "admin", role == "admin"),
+    )
     if role is None:
         conn.execute("DELETE FROM org_roles WHERE org=%s AND actor=%s", (org, actor))
     else:

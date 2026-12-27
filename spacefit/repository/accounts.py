@@ -146,13 +146,20 @@ class PgAccounts:
                 raise Unauthenticated("Сессия недоступна")
             return result
 
-    def elevate(self, token: str, tick: int) -> None:
+    def enrolled(self, org: str, actor: str) -> bytes | None:
+        with self.db.transaction() as conn:
+            row = conn.execute(
+                "SELECT factor_cipher FROM org_roles WHERE org=%s AND actor=%s", (org, actor)
+            ).fetchone()
+            return row["factor_cipher"] if row else None
+
+    def elevate(self, token: str, tick: int, sealed: bytes | None = None) -> None:
         with self.db.transaction() as conn:
             row = conn.execute(
                 """UPDATE org_roles r SET last_factor=%s FROM sessions s
                 WHERE s.actor=r.actor AND s.org=r.org AND s.digest=%s AND s.expires_at>now()
-                AND (last_factor IS NULL OR last_factor<%s) RETURNING s.digest""",
-                (tick, fingerprint(token), tick),
+                AND (last_factor IS NULL OR last_factor<%s) AND factor_cipher IS NOT DISTINCT FROM %s::bytea RETURNING s.digest""",
+                (tick, fingerprint(token), tick, sealed),
             ).fetchone()
             if not row:
                 raise Forbidden("Код уже использован")

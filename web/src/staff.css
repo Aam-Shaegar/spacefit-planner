@@ -218,3 +218,41 @@
 .receipt svg {
   color: var(--green);
 }
+.invite-code {
+  background: #f7f8fb;
+  overflow-wrap: anywhere;
+}
+.invite-code h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.invite-code h3 svg {
+  flex: none;
+  color: var(--accent);
+}
+.invite-code summary {
+  font-weight: 550;
+  cursor: pointer;
+  font-size: 14px;
+}
+.invite-code details[open] p {
+  margin: 9px auto;
+}
+.invite-code input[readonly] {
+  font:
+    13px ui-monospace,
+    monospace;
+  text-align: center;
+  padding: 8px;
+}
+.enroll-qr {
+  max-width: 100%;
+  height: auto;
+  justify-self: center;
+  image-rendering: pixelated;
+}
+.staff-access.locked dialog {
+  visibility: hidden;
+}

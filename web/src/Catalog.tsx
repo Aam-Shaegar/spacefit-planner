@@ -31,7 +31,7 @@ import { Monthly } from "./Billing"
 import { Models } from "./Models"
 import { Monitor } from "./Monitor"
 import { SalesList } from "./Visits"
-import { Provisioning } from "./Provisioning"
+import { Provisioning, type Invites } from "./Provisioning"
 import { CatalogueImport, Inventory } from "./Inventory"
 
 import { CompanyEditor } from "./CompanyEditor"
@@ -73,6 +73,7 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
   const [data, store] = useState<Board>()
   const [tab, select] = useState<Tab>()
   const [setup, configure] = useState<Setup>()
+  const [invites, listInvites] = useState<Invites>()
   const [reset, clear] = useState(0)
   const dirty = useRef(false)
   const scroll = useRef<HTMLDivElement>(null)
@@ -97,12 +98,14 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
   const [stop, chooseStop] = useState<TypeInfo>()
   const [filter, search] = useState("")
   const reload = async () => {
-    const [report, company] = await Promise.all([
+    const [report, company, team] = await Promise.all([
       api<Board>("/admin"),
       admin ? api<Setup>("/admin/setup") : undefined,
+      admin ? api<Invites>("/admin/staff-invites") : undefined,
     ])
     store(report)
     configure(company)
+    listInvites(team)
     select((current) => current ?? (admin && !report.types.length ? "Обзор" : "Планировки"))
     if (
       (setup && company && setup.version !== company.version) ||
@@ -362,8 +365,8 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
                     dirty={dirty}
                   />
                 )}
-                {tab === "Сотрудники" && (
-                  <Provisioning team={data.team} actor={user.actor} apply={apply} />
+                {tab === "Сотрудники" && invites && (
+                  <Provisioning invites={invites} team={data.team} actor={user.actor} apply={apply} />
                 )}
               </fieldset>
             )}

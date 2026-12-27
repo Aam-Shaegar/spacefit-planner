@@ -36,6 +36,8 @@ class SessionInfo(Value):
     email: str | None = None
     role: Role | None = None
     elevated: bool = False
+    elevated_until: datetime | None = None
+    staff_invited: bool = False
     widget_complex: Identifier | None = None
     variant: Literal["standard", "widget"] | None = None
     participant: Identifier | None = Field(default=None, exclude=True)

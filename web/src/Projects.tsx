@@ -16,16 +16,19 @@ import { api, message } from "./api"
 import { Badge, Busy, Modal, Notice } from "./ui"
 import { date, size, type Session, type Snapshot, type Workspace, type Started } from "./types"
 import { PlanEditor } from "./PlanEditor"
+import { JoinTeam } from "./JoinTeam"
 import { Wallet } from "./Payments"
 
 export function Profile({
   info,
   keepDraft,
+  joined,
   onClose,
   logout,
 }: {
   info: Session
   keepDraft: boolean
+  joined: (info: Session) => void
   onClose: () => void
   logout: () => void
 }) {
@@ -38,6 +41,7 @@ export function Profile({
       {info.email ? (
         <div className="form">
           <p>{info.email}</p>
+          {info.staffInvited && <JoinTeam name={info.name} joined={joined} />}
           <p>Сохранённые проекты доступны на других устройствах по ссылке из письма.</p>
           <Wallet />
           <CompanyLinks brand={info.site?.brand} />

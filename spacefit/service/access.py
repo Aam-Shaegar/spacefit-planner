@@ -11,7 +11,9 @@ class Mailer(Protocol):
 
 
 class SecondFactor(Protocol):
-    def verify(self, org: str, actor: str, code: str, now: int) -> bool: ...
+    def verify(
+        self, org: str, actor: str, code: str, now: int, sealed: bytes | None = None
+    ) -> bool: ...
 
 
 class AccountStore(Protocol):
@@ -19,7 +21,8 @@ class AccountStore(Protocol):
         self, info: SessionInfo, token: str, email: str, keep_draft: bool = False
     ) -> None: ...
     def exchange(self, token: str, new_session: str) -> SessionInfo: ...
-    def elevate(self, token: str, tick: int) -> None: ...
+    def enrolled(self, org: str, actor: str) -> bytes | None: ...
+    def elevate(self, token: str, tick: int, sealed: bytes | None = None) -> None: ...
     def allow(self, bucket: str, limit: int, seconds: int) -> bool: ...
 
 
@@ -57,10 +60,11 @@ class AccountService:
     def elevate(self, info: SessionInfo, session: str, code: str) -> None:
         self.throttle(f"factor/{info.actor}", 5, 300)
         now = int(time())
+        sealed = self.store.enrolled(info.org, info.actor)
         if (
             not info.role
             or not info.email
-            or not self.factor.verify(info.org, info.actor, code, now)
+            or not self.factor.verify(info.org, info.actor, code, now, sealed)
         ):
             raise Forbidden("Проверьте одноразовый код")
-        self.store.elevate(session, now // 30)
+        self.store.elevate(session, now // 30, sealed)

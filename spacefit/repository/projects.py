@@ -60,4 +60,8 @@ class PgProjects:
             conn.execute("DELETE FROM challenges WHERE expires_at<=now()")
             conn.execute("DELETE FROM rate_limits WHERE until_at<=now()")
             conn.execute("DELETE FROM invitations WHERE expires_at<=now()")
+            conn.execute("DELETE FROM staff_invites WHERE expires_at<=now()")
+            conn.execute(
+                """UPDATE staff_invites SET sealed=NULL,enrolling_session=NULL,setup_until=NULL WHERE setup_until<=now()"""
+            )
             return len(rows)

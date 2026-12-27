@@ -26,7 +26,21 @@ export function Staff({ user, update, close }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [success, notify] = useState("")
-  const [valid, validate] = useState(user.elevated)
+  const [valid, validate] = useState(
+    user.elevated && (!user.elevatedUntil || Date.parse(user.elevatedUntil) > Date.now()),
+  )
+  const [mounted, mount] = useState(valid)
+  useEffect(() => {
+    if (!valid || !user.elevatedUntil) return
+    const handle = window.setTimeout(
+      () => validate(false),
+      Math.max(0, Date.parse(user.elevatedUntil) - Date.now()),
+    )
+    return () => window.clearTimeout(handle)
+  }, [user.elevatedUntil, valid])
+  const leave = () => {
+    if (!mounted || window.confirm("Выйти из кабинета? Несохранённые изменения будут потеряны.")) close()
+  }
   const run: StaffAction = async (work) => {
     if (busy) return
     setBusy(true)
@@ -59,53 +73,70 @@ export function Staff({ user, update, close }: Props) {
       )}
     </>
   )
-  if (!valid)
-    return (
-      <Modal title="Вход в кабинет" onClose={close}>
-        <form
-          className="form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void run(async () => {
-              await api("/auth/factor", "POST", { code })
-              setCode("")
-              const next = await api<Session>("/session", "POST")
-              update(next)
-              validate(next.elevated)
-            })
-          }}
-        >
-          <p>
-            Для работы в организации «{user.name}» введите шестизначный код из приложения для
-            аутентификации. Доступ действует 15 минут.
-          </p>
-          <label>
-            Одноразовый код
-            <input
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </label>
-          {feedback}
-          <button className="primary" disabled={busy || code.length !== 6}>
-            <ShieldCheck size={18} /> Подтвердить вход
-          </button>
-        </form>
-      </Modal>
-    )
+  const signin = !valid && (
+    <Modal title={mounted ? "Подтвердите доступ" : "Вход в кабинет"} onClose={leave}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run(async () => {
+            await api("/auth/factor", "POST", { code })
+            setCode("")
+            const next = await api<Session>("/session", "POST")
+            update(next)
+            validate(next.elevated)
+            mount(next.elevated)
+            if (mounted && next.elevated)
+              return "Доступ восстановлен. Проверьте данные и повторите незавершённое действие."
+          })
+        }}
+      >
+        <p>
+          Для работы в организации «{user.name}» введите шестизначный код из приложения для
+          аутентификации. Доступ действует 15 минут.
+        </p>
+        {mounted && (
+          <p>Кабинет временно заблокирован. После подтверждения вы вернётесь к открытой форме.</p>
+        )}
+        <label>
+          Одноразовый код
+          <input
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </label>
+        {feedback}
+        <button className="primary" disabled={busy || code.length !== 6}>
+          <ShieldCheck size={18} /> Подтвердить вход
+        </button>
+      </form>
+    </Modal>
+  )
   const clearFeedback = () => {
     setError("")
     notify("")
   }
   const props = { user, run, busy, close, update, feedback, clearFeedback }
-  if (user.role === "sales") return <Sales {...props} />
-  if (user.role === "annotator") return <Annotations {...props} />
-  return <Catalog {...props} />
+  return (
+    <>
+      <div className={valid ? "staff-access" : "staff-access locked"} inert={!valid}>
+        {mounted &&
+          (user.role === "sales" ? (
+            <Sales {...props} />
+          ) : user.role === "annotator" ? (
+            <Annotations {...props} />
+          ) : (
+            <Catalog {...props} />
+          ))}
+      </div>
+      {signin}
+    </>
+  )
 }
 
 type Sample = {

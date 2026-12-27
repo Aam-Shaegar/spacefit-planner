@@ -60,7 +60,7 @@ def allow_custody(conn: psycopg.Connection, role: sql.Identifier) -> None:
         "SELECT ON handoff_records,handoff_activity,handoff_admins,handoffs",
         "SELECT (id,enabled,catalog_revision),UPDATE(enabled) ON organizations",
         "UPDATE(completed_at,archive_digest,revoked_at,resumed_at) ON handoffs",
-        "SELECT (org),DELETE ON sessions,challenges,invitations,email_codes",
+        "SELECT (org),DELETE ON sessions,challenges,invitations,email_codes,staff_invites",
         "SELECT (org,revoked_at),UPDATE(revoked_at) ON shares",
         "SELECT (org,stopped_at),UPDATE(stopped_at) ON trials",
         "INSERT ON audit",
