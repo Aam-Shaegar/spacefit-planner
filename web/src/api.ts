@@ -1,15 +1,8 @@
 import { embedded, frameSession } from "./frame"
 import type { Job } from "./types"
 
-export class RequestError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public current?: string,
-  ) {
-    super(message)
-  }
-}
+import { exchange, RequestError } from "./connection"
+export { RequestError }
 
 export async function api<T>(
   url: string,
@@ -27,35 +20,34 @@ export async function api<T>(
   if (key) headers.set("Idempotency-Key", key)
   if (comparison) headers.set("X-Comparison-Id", comparison)
   if (body !== undefined && !(body instanceof Blob)) headers.set("Content-Type", "application/json")
-  let response: Response
-  try {
-    response = await fetch("/api/v1" + url, {
+  return exchange(
+    "/api/v1" + url,
+    {
       method,
       headers,
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
       signal,
       credentials: embedded ? "omit" : "same-origin",
-    })
-  } catch (error) {
-    if (signal?.aborted) throw error
-    throw new RequestError(0, "Связь прервалась. Проверьте подключение и повторите.")
-  }
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}))
-    const field = data.errors?.[0]?.field
-    throw new RequestError(
-      response.status,
-      (data.detail || "Сервис недоступен. Попробуйте ещё раз.") + (field ? " (" + field + ")" : ""),
-      data.current,
-    )
-  }
-  if (response.status === 204) return undefined as T
-  if (
-    response.headers.get("content-type")?.startsWith("image/") ||
-    response.headers.get("content-type") === "application/pdf"
+    },
+    async (response) => {
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        const field = data.errors?.[0]?.field
+        throw new RequestError(
+          response.status,
+          (data.detail || "Сервис недоступен. Попробуйте ещё раз.") + (field ? " (" + field + ")" : ""),
+          data.current,
+        )
+      }
+      if (response.status === 204) return undefined as T
+      if (
+        response.headers.get("content-type")?.startsWith("image/") ||
+        response.headers.get("content-type") === "application/pdf"
+      )
+        return (await response.blob()) as T
+      return (await response.json()) as T
+    },
   )
-    return (await response.blob()) as T
-  return (await response.json()) as T
 }
 export const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 

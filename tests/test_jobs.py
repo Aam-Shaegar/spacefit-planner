@@ -48,3 +48,34 @@ def test_expiry_revokes_access_and_queues_purge(db, scope):
             ]["job"]
             == purge.id
         )
+
+
+def test_late_files_cannot_survive_deletion_or_overwrite_winner(db, scope):
+    from spacefit.repository.vision import PgVision
+
+    queue = PgQueue(db)
+    with db.transaction() as conn:
+        enqueue(conn, scope, "export", {"layoutId": "work"})
+        enqueue(conn, scope, "extract", {})
+    stale = queue.claim(("export",), 0)
+    active = queue.claim(("export",))
+    output = []
+    with pytest.raises(Conflict):
+        queue.complete(stale, {"bytes": 1}, publish=lambda: output.append("stale"))
+
+    def interrupted():
+        raise OSError("no space")
+
+    with pytest.raises(OSError):
+        queue.complete(active, {"bytes": 5}, publish=interrupted)
+    queue.complete(active, {"bytes": 5}, publish=lambda: output.append("current"))
+    with db.transaction() as conn:
+        enqueue(conn, scope, "export", {"layoutId": "later"})
+    pdf = queue.claim(("export",))
+    scan = queue.claim(("extract",))
+    PgProjects(db).delete(scope)
+    with pytest.raises(Missing):
+        queue.complete(pdf, {"bytes": 6}, publish=lambda: output.append("deleted"))
+    with pytest.raises(Missing):
+        PgVision(db).finish(scan, "d" * 64, 18, {}, lambda: output.append("orphan"))
+    assert output == ["current"]

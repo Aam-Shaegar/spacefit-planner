@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from ipaddress import ip_address
 from urllib.parse import urlparse
 
 from psycopg import ProgrammingError
@@ -13,6 +14,7 @@ class Settings:
     tenant: str
     environment: str = "development"
     workers: int = 4
+    trusted_proxies: tuple[str, ...] = ()
 
     @classmethod
     def load(cls) -> "Settings":
@@ -52,10 +54,20 @@ class Settings:
         workers = int(env.get("SPACEFIT_WORKERS", "4"))
         if not 1 <= workers <= 64:
             raise ValueError("Поддерживается от одного до 64 обработчиков")
+        proxies = env.get("SPACEFIT_TRUSTED_PROXIES", "").strip()
+        try:
+            addresses = [ip_address(item.strip()) for item in proxies.split(",")] if proxies else []
+            if any(
+                addr.is_unspecified or addr.is_multicast or "%" in str(addr) for addr in addresses
+            ):
+                raise ValueError
+        except ValueError:
+            raise ValueError("Укажите отдельные IP-адреса доверенных прокси") from None
         return cls(
             dsn=dsn,
             origin=origin,
             tenant=env["SPACEFIT_ORG"],
             environment=environment,
             workers=workers,
+            trusted_proxies=tuple(str(addr) for addr in addresses),
         )

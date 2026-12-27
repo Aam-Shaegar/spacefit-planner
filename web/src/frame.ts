@@ -1,3 +1,4 @@
+import { exchange, RequestError } from "./connection"
 import type { Session } from "./types"
 
 const path = location.pathname.match(/^\/embed\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)$/)
@@ -33,26 +34,31 @@ async function connect() {
     window.addEventListener("message", receive)
     window.parent.postMessage({ type: "spacefit:hello", version: 1 }, target)
   })
-  const response = await fetch("/api/v1/widget", {
-    method: "POST",
-    credentials: "omit",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ org: path[1], complexId: path[2], parent: target, visitor }),
-  })
-  if (!response.ok) throw Error("Проверьте доступ сайта к выбранному комплексу.")
-  return (await response.json()) as { token: string; session: Session }
+  return exchange(
+    "/api/v1/widget",
+    {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ org: path[1], complexId: path[2], parent: target, visitor }),
+    },
+    async (response) => {
+      if (!response.ok)
+        throw new RequestError(response.status, "Проверьте доступ сайта к выбранному комплексу.")
+      return (await response.json()) as { token: string; session: Session }
+    },
+  )
 }
 
-const identity = embedded
-  ? connect()
-      .then((data) => ({ data, error: null }))
-      .catch((error: Error) => ({ error, data: null }))
-  : undefined
+let identity: ReturnType<typeof connect> | undefined
+
 export async function frameSession() {
-  if (!identity) return
-  const result = await identity
-  if (result.error) throw result.error
-  return result.data
+  if (!embedded) return
+  identity ??= connect().catch((error) => {
+    identity = undefined
+    throw error
+  })
+  return identity
 }
 
 function storage(kind: "sessionStorage" | "localStorage") {

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from psycopg.types.json import Jsonb
 
 from spacefit.domain.search import Job, Scope
@@ -125,11 +127,13 @@ class PgVision:
                 layer_hash=row["layer_hash"],
             )
 
-    def finish(self, job: Job, digest: str, elapsed: int, summary: dict) -> None:
+    def finish(
+        self, job: Job, digest: str, elapsed: int, summary: dict, publish: Callable[[], None]
+    ) -> None:
         with self.db.transaction() as conn:
-            lock_lease(conn, job)
             scope = job.scope
-            access(conn, scope, True)
+            access(conn, scope, True, lock=True)
+            lock_lease(conn, job)
             found = conn.execute(
                 """UPDATE recognitions SET layer_hash=%s,elapsed_ms=%s,summary=%s
                WHERE org=%s AND project=%s AND id=%s AND withdrawn_at IS NULL RETURNING lane""",
@@ -137,6 +141,7 @@ class PgVision:
             ).fetchone()
             if not found:
                 raise Missing("Распознавание отозвано")
+            publish()
             audit(conn, scope, "recognition." + found["lane"], job.id)
 
     def source(self, scope: Scope, plan_id: str) -> Underlay:

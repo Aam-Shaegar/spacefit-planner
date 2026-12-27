@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test"
 import { server } from "./server"
+import { writeFile } from "node:fs/promises"
 
 test("Остановка публикации, подтверждение и отказ гостю", async ({ page, browser }) => {
   test.skip(!process.env.SPACEFIT_TEST_DSN, "Требуется PostgreSQL")
@@ -30,7 +31,10 @@ test("Остановка публикации, подтверждение и о�
   }
 })
 
-test("Две модели, копия, 5%, откат, новое распознавание в редакторе", async ({ page }, report) => {
+test("Две модели, скан, проверка, CRM, откат и новое распознавание", async ({
+  page,
+  browser,
+}, report) => {
   test.skip(!process.env.SPACEFIT_BROWSER_BUCKET, "Нужны два комплекта весов и тестовый бакет")
   test.setTimeout(80000)
   const app = await server(true)
@@ -42,6 +46,10 @@ test("Две модели, копия, 5%, откат, новое распозн
     await app.openAdmin(page)
     const cabinet = page.getByRole("dialog", { name: /^Кабинет/ })
     const button = (name: string) => cabinet.getByRole("button", { name, exact: true })
+    await button("Настройки").click()
+    await cabinet.getByLabel("CRM", { exact: true }).fill("sales")
+    await button("Сохранить настройки").click()
+    await expect(cabinet).toContainText("Настройки организации сохранены")
     await button("Модели").click()
     await button("Начать сравнение на копиях").click()
     await expect(cabinet.getByRole("heading", { name: "Сравнение на копиях" })).toBeVisible()
@@ -99,6 +107,39 @@ test("Две модели, копия, 5%, откат, новое распозн
     for (const input of await publication.getByRole("checkbox").all()) await input.check()
     await publication.getByRole("button", { name: "Опубликовать" }).click()
     await expect(cabinet).toContainText("Версия в каталоге")
+    const buyer = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    try {
+      await buyer.goto(app.origin)
+      await expect(buyer.getByText("Проход свободен", { exact: true })).toBeVisible()
+      await buyer.screenshot({ path: report.outputPath("accepted-scan.png") })
+      await buyer.getByText("Смотреть квартиры").click()
+      await buyer.getByRole("button", { name: "Выбрать квартиру" }).first().click()
+      await buyer.getByLabel("Электронная почта").fill("visitor@example.com")
+      await buyer.getByText("Получить код для записи").click()
+      await expect(buyer.getByLabel("Код из письма")).toBeVisible()
+      await buyer.getByLabel("Код из письма").fill(await app.contact())
+      await buyer.getByRole("button", { name: "Подтвердить адрес" }).click()
+      await buyer.getByRole("checkbox", { name: /Согласен на передачу/ }).check()
+      await app.loseAcknowledgement()
+      await buyer.getByText("Отправить заявку").click()
+      await expect(buyer.getByText("Запрос отправлен")).toBeVisible()
+      await button("Продажи").click()
+      await expect(async () => {
+        await button("Обновить заявки").click()
+        await expect(cabinet).toContainText("Доставлено", { timeout: 500 })
+      }).toPass({ timeout: 15000 })
+      const trace = await app.traceBooking()
+      expect(trace.unit).toBe("a12")
+      expect(trace.version).toBe("sf-vision-1.1")
+      expect(trace.layout.status).toBe("verified")
+      await writeFile(report.outputPath("scan-to-visit.json"), JSON.stringify(trace, null, 2))
+      await button("Схема").click()
+      const shared = page.getByRole("dialog", { name: /Переданная схема/ })
+      await expect(shared).toContainText(trace.plan)
+      await shared.getByRole("button", { name: "Закрыть", exact: true }).click()
+    } finally {
+      await buyer.close()
+    }
     await button("Модели").click()
     await button("Вернуть основную версию").click()
     await button("Подтвердить смену").click()

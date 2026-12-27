@@ -218,7 +218,10 @@ def check(root: Path, port: int, browser: bool) -> None:
                 SPACEFIT_TEST_DSN=env["SPACEFIT_DATABASE_URL"],
                 SPACEFIT_BROWSER_BUCKET="spacefit-test",
             )
-            subprocess.run(["npm", "test"], cwd="web", env={**environment(), **env}, check=True)
+            command = ["npm", "test"]
+            if os.getenv("GITHUB_ACTIONS") == "true":
+                command.extend(("--", "--reporter=list,./tests/ci.ts"))
+            subprocess.run(command, cwd="web", env={**environment(), **env}, check=True)
 
 
 def server_checks(root: Path) -> None:

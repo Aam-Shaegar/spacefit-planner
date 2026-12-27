@@ -35,8 +35,45 @@ from training.corpus import Template, render
 from training.documents import pdf_bytes
 
 
+def trace_booking(db: Database, partner: CrmStand) -> dict:
+    assert len(partner.calls) == 2 and partner.calls[0] == partner.calls[1]
+    assert len(partner.leads) == len(partner.receipts) == 1
+    packet = partner.calls[0]
+    with db.transaction() as conn:
+        row = conn.execute(
+            """SELECT a.sha256,r.version,r.lane,r.id AS recognition,r.layer_hash,r.summary,
+            c.controls,c.rule_version,c.corrected,p.body->'calibration' AS scale,
+            p.body->'rooms' AS rooms,p.body->'doors' AS doors,p.body->'toleranceMm' AS tolerance,
+            p.id AS plan,b.revision,s.query->>'catalogRevision' AS catalog,s.query->'route' AS route,
+            l.body AS layout,l.versions,l.id AS calculation,v.id AS lead,v.unit_id AS unit,
+            v.crm_id,e.id AS event, e.delivered_at IS NOT NULL AS delivered,j.attempt
+            FROM leads v JOIN layouts l ON (l.org,l.project,l.id)=(v.org,v.project,v.layout_id)
+            JOIN searches s ON (s.org,s.project,s.id)=(l.org,l.project,l.search_id)
+            JOIN plan_revisions p ON (p.org,p.project,p.id)=(l.org,l.plan_project,l.plan_id)
+            JOIN plan_checks c ON (c.org,c.project,c.plan_id)=(p.org,p.project,p.id)
+            JOIN recognitions r ON (r.org,r.project,r.id)=(p.org,p.project,c.recognition_id)
+            JOIN assets a ON (a.org,a.project,a.id)=(r.org,r.project,r.asset_id)
+            JOIN catalog_publications b ON (b.org,b.plan_id)=(p.org,p.id)
+            JOIN lead_events d ON (d.org,d.lead_id,d.revision)=(v.org,v.id,v.revision)
+            JOIN events e ON (e.org,e.id)=(d.org,d.event_id)
+            JOIN jobs j ON j.id=d.job WHERE v.org='north' AND v.id=%s""",
+            (packet["leadId"],),
+        ).fetchone()
+    assert row and row["delivered"] and row["event"] == packet["eventId"]
+    assert row["calculation"] == packet["layoutId"] and row["plan"] == packet["planId"]
+    assert row["unit"] == packet["unitId"] and row["revision"] == row["catalog"]
+    assert row["crm_id"] == partner.receipts[row["event"]]["appointmentId"]
+    assert row["attempt"] == 2 and len(row["controls"]["marks"]) == 2
+    return row
+
+
 def serve(
-    db: Database, sock: socket.socket, settings: Settings, mail, checkout: CheckoutStand
+    db: Database,
+    sock: socket.socket,
+    settings: Settings,
+    mail,
+    checkout: CheckoutStand,
+    partner: CrmStand,
 ) -> None:
     seed(db, 1)
     account = PgAccounts(db)
@@ -76,6 +113,11 @@ def serve(
             if command.strip() in ("shadow", "canary"):
                 sample, _ = drawing("catalog", command.strip() == "canary")
                 print(b64encode(sample).decode(), flush=True)
+            if command.strip() == "interrupt":
+                partner.connection_lost = True
+                print("interrupt", flush=True)
+            if command.strip() == "trace":
+                print(json.dumps(trace_booking(db, partner)), flush=True)
             if command.strip() == "paid":
                 identifier = next(iter(checkout.received))
                 response = checkout.event(identifier)
@@ -150,7 +192,7 @@ def main() -> None:
                     SPACEFIT_SMTP_PORT=str(port),
                     SPACEFIT_SMTP_TLS="0",
                 )
-                serve(db, sock, settings, mail, checkout)
+                serve(db, sock, settings, mail, checkout, partner)
         finally:
             db.close()
 

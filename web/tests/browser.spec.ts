@@ -106,3 +106,37 @@ test("Ручной план, подтверждение, личный подбо
   await page.getByText("К каталогу квартир").click()
   await expect(page.locator(".studio h1")).toHaveText("Студия у парка")
 })
+
+test("Долгое ожидание заканчивается, повтор использует исходный запрос", async ({ page }) => {
+  await page.clock.install()
+  await ready(page)
+  await page.getByRole("switch", { name: "Столы ближе к окну" }).click()
+  const keys: string[] = []
+  let unblock!: () => void
+  const pause = new Promise<void>((resolve) => {
+    unblock = resolve
+  })
+  const blocked = page.waitForRequest("**/api/v1/searches")
+  await page.route("**/api/v1/searches", async (route) => {
+    keys.push(route.request().headers()["idempotency-key"])
+    if (keys.length === 1) {
+      await pause
+      await route.abort()
+    } else await route.continue()
+  })
+  try {
+    await page.locator(".search-action button").click()
+    await blocked
+    await page.clock.fastForward(21000)
+    const alert = page.getByRole("alert")
+    await expect(alert).toContainText("Время ожидания истекло")
+    unblock()
+    await alert.getByText("Повторить").click()
+    await expect(page.locator(".search-action button")).toBeEnabled({ timeout: 12000 })
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+  } finally {
+    unblock()
+  }
+})

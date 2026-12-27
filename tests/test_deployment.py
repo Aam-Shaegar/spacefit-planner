@@ -5,18 +5,19 @@ import sys
 from contextlib import closing
 from secrets import token_urlsafe
 
+import httpx
 import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 from psycopg.errors import InsufficientPrivilege
 
-from scripts.local import postgres
+from scripts.local import api, free_port, postgres
 from spacefit.config import Settings
 from spacefit.domain.handoff import HandoffRequest
 from spacefit.domain.search import Scope
 from spacefit.repository.db import Database, migrate
 from spacefit.repository.handoff import PgCustody, PgHandoffs
-from spacefit.repository.identity import PgIdentity
+from spacefit.repository.identity import PgIdentity, fingerprint
 from spacefit.repository.reconciliation import registers
 from spacefit.repository.seed import seed
 from spacefit.roles import configure, main
@@ -67,6 +68,13 @@ def test_production_database_transport_and_resource_bounds(monkeypatch):
         Settings.load()
     monkeypatch.setenv("SPACEFIT_ENV", "development")
     assert Settings.load().origin == "http://localhost"
+    for proxies in ("*", "0.0.0.0", "224.1.1.1", "192.0.2.0/24", "proxy", "127.0.0.1,"):
+        monkeypatch.setenv("SPACEFIT_TRUSTED_PROXIES", proxies)
+        with pytest.raises(ValueError, match="IP"):
+            Settings.load()
+    monkeypatch.setenv("SPACEFIT_TRUSTED_PROXIES", "192.0.2.4, ::1")
+    assert Settings.load().trusted_proxies == ("192.0.2.4", "::1")
+    monkeypatch.delenv("SPACEFIT_TRUSTED_PROXIES")
     for origin in ("ftp://localhost", "http://localhost:0", "http://@localhost", "http://host"):
         monkeypatch.setenv("SPACEFIT_ORIGIN", origin)
         with pytest.raises(ValueError):
@@ -213,3 +221,26 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
                 for query in statements:
                     with pytest.raises(InsufficientPrivilege):
                         conn.execute(query)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("trusted", "expected"),
+    [("", "127.0.0.1"), ("192.0.2.22", "127.0.0.1"), ("127.0.0.1", "192.0.2.11")],
+)
+def test_proxy_only_changes_client_limits_for_configured_peer(live, trusted, expected):
+    _, db, settings = live
+    port = free_port()
+    origin = f"http://127.0.0.1:{port}"
+    env = {
+        "SPACEFIT_ENV": "development",
+        "SPACEFIT_DATABASE_URL": settings.dsn,
+        "SPACEFIT_ORIGIN": origin,
+        "SPACEFIT_ORG": "north",
+        "SPACEFIT_TRUSTED_PROXIES": trusted,
+    }
+    with api(env, port), httpx.Client(base_url=origin, trust_env=False) as client:
+        client.post("/api/v1/session", headers={"X-Forwarded-For": "192.0.2.11"}).raise_for_status()
+        with db.transaction() as conn:
+            keys = conn.execute("SELECT key FROM rate_limits").fetchall()
+            assert keys == [{"key": fingerprint("guest/" + expected)}]

@@ -247,7 +247,15 @@ def test_organization_plan_quota_shadow_technical_failure_and_statement(store):
     assert vision.start(scope, request, assignment, "two", "operation")
     for _ in range(2):
         job = queue.claim(("extract",))
-        vision.finish(job, "f" * 64, 17, {"openings": 2})
+        published = []
+        vision.finish(
+            job,
+            "f" * 64,
+            17,
+            {"openings": 2},
+            lambda ids=published, identifier=job.id: ids.append(identifier),
+        )
+        assert published == [job.id]
         queue.complete(job)
     assert client.get(path).json()["processed"] == 1
     assert vision.start(

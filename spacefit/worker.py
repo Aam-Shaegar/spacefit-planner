@@ -1,6 +1,7 @@
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from threading import Event, Thread
 from time import monotonic
 
@@ -74,13 +75,12 @@ class Worker:
             view = self.layouts.layout(job.scope, job.payload["layoutId"])
             data = self.report.render(view)
             key = f"exports/{job.id}.pdf"
-            self.store.put(job.scope, key, data, "application/pdf")
-            try:
-                self.layouts.layout(job.scope, view.id)
-            except Missing:
-                self.store.delete(job.scope, key)
-                raise
-            return {"bytes": len(data)}
+            self.queue.complete(
+                job,
+                {"bytes": len(data)},
+                publish=partial(self.store.put, job.scope, key, data, "application/pdf"),
+            )
+            return None
         raise BadInput("kind", "Нет обработчика задания")
 
     def heartbeat(self, job: Job, done: Event) -> None:

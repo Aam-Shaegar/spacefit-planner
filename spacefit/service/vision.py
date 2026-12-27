@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from hashlib import sha256
 from time import monotonic
 from typing import Protocol
@@ -38,7 +39,9 @@ class VisionStore(Protocol):
         revision: int = 0,
     ) -> str: ...
     def read(self, scope: Scope, identifier: str, internal: bool = False) -> Recognition: ...
-    def finish(self, job: Job, digest: str, elapsed: int, summary: dict) -> None: ...
+    def finish(
+        self, job: Job, digest: str, elapsed: int, summary: dict, publish: Callable[[], None]
+    ) -> None: ...
     def source(self, scope: Scope, plan_id: str) -> Underlay: ...
     def withdraw(self, scope: Scope, plan_id: str) -> None: ...
 
@@ -226,7 +229,6 @@ class VisionWorker:
             raw = result.model_dump_json(by_alias=True).encode()
             digest = sha256(raw).hexdigest()
             key = layer(job.id, digest)
-            self.store.put(scope, key, raw, "application/json")
             summary = {
                 "method": result.method,
                 "perspective": result.perspective,
@@ -240,9 +242,11 @@ class VisionWorker:
                 "widthPx": result.width_px,
                 "heightPx": result.height_px,
             }
-            try:
-                self.repo.finish(job, digest, elapsed, summary)
-            except Missing:
-                self.store.delete(scope, key)
-                raise
+            self.repo.finish(
+                job,
+                digest,
+                elapsed,
+                summary,
+                lambda: self.store.put(scope, key, raw, "application/json"),
+            )
         return {"predictionId": job.id, "version": record.assignment.version}

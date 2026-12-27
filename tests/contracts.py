@@ -130,6 +130,7 @@ SOURCES = frozenset(
         "www.itl.nist.gov",
         "www.postgresql.org",
         "www.statsmodels.org",
+        "uvicorn.dev",
         "fastapi.tiangolo.com",
         "pydantic.dev",
     }

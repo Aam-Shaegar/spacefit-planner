@@ -25,6 +25,14 @@ export async function server(withModels = false) {
       child.stdin.write(lane + "\n")
       return Buffer.from(await read(), "base64")
     },
+    async loseAcknowledgement() {
+      child.stdin.write("interrupt\n")
+      if ((await read()) !== "interrupt") throw Error("Стенд не подготовлен")
+    },
+    async traceBooking() {
+      child.stdin.write("trace\n")
+      return JSON.parse(await read())
+    },
     async contact() {
       child.stdin.write("contact\n")
       return read()

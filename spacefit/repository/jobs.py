@@ -1,7 +1,9 @@
+from collections.abc import Callable
+
 from psycopg.types.json import Jsonb
 
 from spacefit.domain.search import Job, Scope
-from spacefit.repository.db import Connection, Database, uid
+from spacefit.repository.db import Connection, Database, access, uid
 from spacefit.repository.meter import settle
 from spacefit.service.errors import Conflict
 
@@ -62,9 +64,17 @@ class PgQueue:
                 "UPDATE jobs SET ready_at=now()+make_interval(secs=>%s) WHERE id=%s", (ttl, job.id)
             )
 
-    def complete(self, job: Job, output: dict | None = None) -> None:
+    def complete(
+        self, job: Job, output: dict | None = None, *, publish: Callable[[], None] | None = None
+    ) -> None:
+        if (job.kind == "export") != (publish is not None):
+            raise ValueError("Для завершения экспорта нужен файл")
         with self.db.transaction() as conn:
+            if publish:
+                access(conn, job.scope, lock=True)
             lock_lease(conn, job)
+            if publish:
+                publish()
             if job.kind in ("search", "extract"):
                 settle(conn, job)
             conn.execute(

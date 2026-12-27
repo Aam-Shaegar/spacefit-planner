@@ -37,7 +37,8 @@ def main() -> None:
                 host=args.host,
                 port=args.port,
                 access_log=False,
-                proxy_headers=False,
+                proxy_headers=bool(settings.trusted_proxies),
+                forwarded_allow_ips=",".join(settings.trusted_proxies),
             )
         elif args.action == "worker":
             stop = Event()

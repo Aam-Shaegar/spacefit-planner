@@ -67,6 +67,7 @@ services:
     environment:
       <<: *application
       SPACEFIT_WEB: /client
+      SPACEFIT_TRUSTED_PROXIES: ${SF_TRUSTED_PROXIES:-}
     secrets:
       - source: api
         target: settings
