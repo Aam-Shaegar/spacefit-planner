@@ -42,8 +42,12 @@ RUN uv sync --frozen --no-dev --extra inference --no-install-project --no-build
 FROM packages AS training-packages
 RUN uv sync --frozen --no-dev --extra train --no-install-project --no-build
 
+FROM base AS fonts
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-6
+
 FROM base AS api
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core=2.37-6 && apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY --from=fonts /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+COPY --from=fonts /usr/share/doc/fonts-dejavu-core/copyright /usr/share/doc/fonts-dejavu-core/copyright
 COPY --from=backend-packages /app/.venv /app/.venv
 COPY spacefit/ ./spacefit/
 COPY migrations/ ./migrations/
