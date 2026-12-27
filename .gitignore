@@ -27,6 +27,11 @@ __pycache__/
 *.jpg
 *.jpeg
 *.dump
+*.age
+*.agekey
+*.bundle
+*.tar.zst
+*.sql.gz
 *.zip
 *.tgz
 *.tar*

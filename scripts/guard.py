@@ -11,12 +11,12 @@ BLOCKED = re.compile(
     r"(^|/)(?:\.env(?:\..*)?|\.venv\w*|\.local|\.tools|\.git|\.idea|\.vscode|"
     r"\.DS_Store|__pycache__|node_modules|coverage|dist|build|private|data|"
     r"reports?|backups?|artifacts?|weights?|uploads?|dumps?|secrets?)(/|$)|"
-    r"\.(?:exe|db|sqlite|pem|key|crt|p12|log|tmp|dump|bak|bin|pt|pth|np[yz]|"
+    r"\.(?:exe|db|sqlite|pem|key|crt|p12|log|tmp|dump|age|agekey|bundle|bak|bin|pt|pth|np[yz]|"
     r"joblib|pkl|parquet|onnx|safetensors|ckpt|png|jpe?g|pdf|zip|7z|tar|gz|pyc)$",
     re.I,
 )
 SENSITIVE = re.compile(
-    r"-----BEGIN [\w ]*PRIVATE KEY|(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{22,}"
+    r"AGE-SECRET-KEY-[A-Z0-9-]{25,}|-----BEGIN [\w ]*PRIVATE KEY|(?:gh[pousr]_|github_pat_)[a-zA-Z0-9_]{22,}"
     r"|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:live-|proj-)?[\w-]{25,}"
     r"|(?:postgres(?:ql)?|https?)://[^/\s:@]+:[^/\s@]+@"
     r"|(?:password|api[_-]?key|secret[_-]?key|token)\s*[:=]\s*['\"][a-zA-Z0-9_+/=-]{16,}['\"]"

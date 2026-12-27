@@ -77,5 +77,9 @@ class S3Store:
             for entry in page.get("Contents", ()):
                 self.delete(scope, entry["Key"].removeprefix(prefix))
 
+    def empty(self) -> None:
+        if self.client.list_objects_v2(Bucket=self.bucket, MaxKeys=1).get("Contents"):
+            raise ValueError("Для восстановления нужен пустой бакет")
+
     def ready(self) -> None:
         self.client.head_bucket(Bucket=self.bucket)
