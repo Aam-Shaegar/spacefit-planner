@@ -1,4 +1,5 @@
 import os
+import socket
 
 import pytest
 
@@ -55,7 +56,6 @@ def scope():
 
 @pytest.fixture
 def live(schema):
-    import socket
     import threading
     import time
 
@@ -109,7 +109,6 @@ def vision_model(tmp_path_factory):
 
 @pytest.fixture
 def local_server():
-    import socket
     import threading
     import time
     from contextlib import contextmanager
@@ -170,3 +169,32 @@ def operator(request, monkeypatch):
     assert client.post("/api/v1/auth/factor", json={"code": code}).status_code == 204
     assert client.post("/api/v1/auth/factor", json={"code": code}).status_code == 403
     return client, db, settings
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+    from tests.partner import mailbox_server
+
+    with mailbox_server() as (messages, port):
+        monkeypatch.setenv("SPACEFIT_SMTP_HOST", "127.0.0.1")
+        monkeypatch.setenv("SPACEFIT_SMTP_PORT", str(port))
+        monkeypatch.setenv("SPACEFIT_SMTP_TLS", "0")
+        yield messages
+
+
+@pytest.fixture
+def crm(monkeypatch, request, mailbox):
+    from secrets import token_urlsafe
+
+    from tests.partner import CrmStand, serve
+
+    partner = CrmStand()
+    with serve(partner) as address:
+        monkeypatch.setenv("SPACEFIT_CRM_PROFILES", partner.profile(address))
+        monkeypatch.setenv("SPACEFIT_CONTACT_KEY", token_urlsafe(36))
+        client, db, settings = request.getfixturevalue("operator")
+        config = client.get("/api/v1/admin").raise_for_status().json()["organization"]
+        config["channels"]["crm"] = "sales"
+        client.put("/api/v1/admin/organization", json=config).raise_for_status()
+        assert client.get("/api/v1/leads/status").json()["enabled"]
+        yield client, db, settings, partner, mailbox

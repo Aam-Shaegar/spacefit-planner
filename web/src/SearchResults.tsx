@@ -318,7 +318,7 @@ export function ApartmentList({ view, choose }: { view: Snapshot; choose?: (id: 
             {unit.stale && <p>Наличие уточнит менеджер</p>}
             {choose && (
               <button className="primary full" onClick={() => choose(unit.id)}>
-                Записаться на просмотр
+                Выбрать квартиру
               </button>
             )}
           </div>

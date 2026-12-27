@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build && node notices.mjs",
-    "format": "prettier --write src tests index.html tsconfig.json package.json inspect.mjs notices.mjs",
-    "check": "prettier --check src tests index.html tsconfig.json package.json inspect.mjs notices.mjs && tsc --noEmit && node inspect.mjs",
+    "format": "prettier --write src tests public/embed.js index.html tsconfig.json package.json inspect.mjs notices.mjs",
+    "check": "prettier --check src tests public/embed.js index.html tsconfig.json package.json inspect.mjs notices.mjs && tsc --noEmit && node inspect.mjs",
     "test": "playwright test --workers=1",
     "dev": "vite --host 127.0.0.1"
   },

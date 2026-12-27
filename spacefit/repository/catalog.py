@@ -7,6 +7,7 @@ def units(
     org: str,
     query: SearchQuery | None = None,
     identifiers: list[str] | None = None,
+    complex_id: str | None = None,
 ) -> tuple[Unit, ...]:
     clauses = [
         "u.org=%s",
@@ -19,6 +20,9 @@ def units(
     if identifiers is not None:
         clauses.append("u.id=ANY(%s)")
         args.append(identifiers)
+    if complex_id:
+        clauses.append("c.id=%s")
+        args.append(complex_id)
     if query:
         for condition, value in (
             ("lower(c.city)=lower(%s)", query.city),

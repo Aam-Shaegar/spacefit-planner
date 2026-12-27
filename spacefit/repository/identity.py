@@ -34,11 +34,15 @@ def create_project(conn: Connection, org: str, actor: str, name: str, guest: boo
 
 def session_info(conn: Connection, token: str) -> SessionInfo | None:
     row = conn.execute(
-        """SELECT s.actor,s.org,s.elevated_until,s.widget_complex,p.email,r.role,o.name,
+        """SELECT s.actor,s.org,s.elevated_until,s.widget_complex,p.email,r.role,o.name,s.participant,
+        CASE WHEN s.widget_complex IS NOT NULL THEN coalesce(v.variant,'widget') END AS variant,
         o.theme,o.catalog_revision FROM sessions s JOIN people p ON p.id=s.actor
         JOIN organizations o ON o.id=s.org
         LEFT JOIN org_roles r ON r.org=s.org AND r.actor=s.actor
-        WHERE s.digest=%s AND s.expires_at>now() AND o.enabled""",
+        LEFT JOIN participants v ON (s.org,s.participant)=(v.org,v.id)
+        WHERE s.digest=%s AND s.expires_at>now() AND o.enabled AND
+        (s.widget_complex IS NULL OR (s.widget_parent=ANY(o.domains)
+        AND EXISTS(SELECT 1 FROM complexes c WHERE c.org=s.org AND c.id=s.widget_complex AND c.active)))""",
         (fingerprint(token),),
     ).fetchone()
     if not row:
@@ -58,6 +62,28 @@ def session_info(conn: Connection, token: str) -> SessionInfo | None:
     )
 
 
+def guest_session(
+    conn: Connection,
+    org: str,
+    token: str,
+    complex_id: str | None = None,
+    parent: str | None = None,
+    participant: str | None = None,
+) -> SessionInfo:
+    actor = uid()
+    conn.execute("INSERT INTO people(id) VALUES(%s)", (actor,))
+    create_project(conn, org, actor, "Мой проект", True)
+    conn.execute(
+        """INSERT INTO sessions(digest,org,actor,expires_at,widget_complex,widget_parent,participant)
+        VALUES(%s,%s,%s,now()+interval '24 hours',%s,%s,%s)""",
+        (fingerprint(token), org, actor, complex_id, parent, participant),
+    )
+    info = session_info(conn, token)
+    if info is None:
+        raise Missing("Не удалось создать сессию")
+    return info
+
+
 class PgIdentity:
     def __init__(self, db: Database):
         self.db = db
@@ -66,24 +92,13 @@ class PgIdentity:
         with self.db.transaction() as conn:
             return session_info(conn, token)
 
-    def guest(self, org: str, token: str, complex_id: str | None = None) -> SessionInfo:
+    def guest(self, org: str, token: str) -> SessionInfo:
         with self.db.transaction() as conn:
             if not conn.execute(
                 "SELECT id FROM organizations WHERE id=%s AND enabled", (org,)
             ).fetchone():
                 raise Missing("Каталог не подключён")
-            actor = uid()
-            conn.execute("INSERT INTO people(id) VALUES(%s)", (actor,))
-            create_project(conn, org, actor, "Мой проект", True)
-            conn.execute(
-                """INSERT INTO sessions(digest,org,actor,expires_at,widget_complex)
-                VALUES(%s,%s,%s,now()+interval '24 hours',%s)""",
-                (fingerprint(token), org, actor, complex_id),
-            )
-            info = session_info(conn, token)
-            if info is None:
-                raise Missing("Не удалось создать сессию")
-            return info
+            return guest_session(conn, org, token)
 
     def revoke(self, token: str) -> None:
         with self.db.transaction() as conn:

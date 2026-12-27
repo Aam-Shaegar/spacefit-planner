@@ -8,10 +8,20 @@ import { useSource, type Underlay } from "./Source"
 import type { PanelProps } from "./Staff"
 import type { Board, Change, TypeInfo } from "./catalogTypes"
 import { date, type Plan, type Session } from "./types"
+import { Pilot } from "./Pilot"
+import { SalesList } from "./Visits"
 import { Provisioning } from "./Provisioning"
 import { CatalogueImport, Inventory } from "./Inventory"
 
-type Tab = "Планировки" | "Квартиры" | "Импорт" | "Ошибки" | "Журнал" | "Настройки"
+type Tab =
+  | "Виджет"
+  | "Продажи"
+  | "Планировки"
+  | "Квартиры"
+  | "Импорт"
+  | "Ошибки"
+  | "Журнал"
+  | "Настройки"
 type View = { type: TypeInfo; plan?: Plan; source?: Underlay }
 
 export function Catalog({ user, run, busy, feedback, update, close }: PanelProps) {
@@ -53,7 +63,7 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
       }
     })
   const tabs: Tab[] = ["Планировки", "Квартиры", "Импорт", "Ошибки", "Журнал"]
-  if (user.role === "admin") tabs.push("Настройки")
+  if (user.role === "admin") tabs.push("Продажи", "Виджет", "Настройки")
   const list = data?.types.filter((t) =>
     [t.typeId, t.title, t.source].join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   )
@@ -228,6 +238,10 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
                     </div>
                   ))}
                 </>
+              )}
+              {tab === "Продажи" && <SalesList run={run} busy={busy} />}
+              {tab === "Виджет" && data.organization && (
+                <Pilot org={user.org} domains={data.organization.domains} run={run} />
               )}
               {tab === "Настройки" && data.organization && (
                 <Provisioning

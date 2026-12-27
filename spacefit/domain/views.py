@@ -1,6 +1,8 @@
 from datetime import datetime
 from typing import Literal
 
+from pydantic import Field
+
 from spacefit.domain.catalog import Role
 from spacefit.domain.model import (
     FurnitureRevision,
@@ -33,6 +35,8 @@ class SessionInfo(Value):
     role: Role | None = None
     elevated: bool = False
     widget_complex: Identifier | None = None
+    variant: Literal["standard", "widget"] | None = None
+    participant: Identifier | None = Field(default=None, exclude=True)
     theme: dict = {}
     credits: int = 0
 

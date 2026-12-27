@@ -134,7 +134,7 @@ class PgCollaboration(PgProjects):
     def shared(self, token: str) -> Snapshot:
         with self.db.transaction() as conn:
             row = conn.execute(
-                """SELECT s.org,s.project,s.layout_id FROM shares s
+                """SELECT s.org,s.project,s.layout_id,s.unit_id FROM shares s
                 JOIN projects p ON (p.org,p.id)=(s.org,s.project)
                 JOIN organizations o ON o.id=s.org
                 WHERE s.digest=%s AND s.revoked_at IS NULL AND s.expires_at>now()
@@ -144,6 +144,10 @@ class PgCollaboration(PgProjects):
             if not row:
                 raise Missing("Ссылка отозвана или срок действия истёк")
             result = snapshot(conn, row["org"], row["project"], row["layout_id"])
+            if row["unit_id"]:
+                result = result.model_copy(
+                    update={"units": tuple(u for u in result.units if u.id == row["unit_id"])}
+                )
             return result.model_copy(
                 update={"plan": result.plan.model_copy(update={"reviewed_by": "checked"})}
             )

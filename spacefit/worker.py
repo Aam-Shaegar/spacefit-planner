@@ -5,8 +5,15 @@ from threading import Event, Thread
 from time import monotonic
 
 from spacefit.adapters.inspector import ProcessInspector
+from spacefit.adapters.partners import CrmClient
 from spacefit.adapters.report import Report
-from spacefit.bootstrap import object_store, search_worker, vision_worker
+from spacefit.bootstrap import (
+    lead_service,
+    mail_service,
+    object_store,
+    search_worker,
+    vision_worker,
+)
 from spacefit.config import Settings
 from spacefit.domain.search import Job
 from spacefit.repository.db import Database
@@ -19,6 +26,7 @@ from spacefit.repository.search import PgSearchRepository
 from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing, Unavailable
+from spacefit.service.visits import Delivery
 
 
 class Worker:
@@ -26,6 +34,9 @@ class Worker:
         self.queue = PgQueue(db)
         self.settings = settings
         self.search = search_worker(db)
+        self.delivery = Delivery(
+            lead_service(db, settings, mail_service(settings)), CrmClient(), settings.origin
+        )
         self.store = object_store(settings)
         self.vision = vision_worker(db, settings, self.store) if self.store else None
         self.catalog = CatalogSync(PgManagement(db), PgPlanRepository(db))
@@ -37,6 +48,8 @@ class Worker:
         self.report = Report(os.getenv("SPACEFIT_FONT"))
 
     def perform(self, job: Job) -> dict:
+        if job.kind == "crm":
+            return self.delivery.run(job)
         if job.kind == "search":
             return self.search.run(job)
         if job.kind == "resync":

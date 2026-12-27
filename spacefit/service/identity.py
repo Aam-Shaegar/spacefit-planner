@@ -8,7 +8,7 @@ from spacefit.service.errors import Forbidden, Missing, Unauthenticated
 
 class Identity(Protocol):
     def resolve(self, token: str) -> SessionInfo | None: ...
-    def guest(self, org: str, token: str, complex_id: str | None = None) -> SessionInfo: ...
+    def guest(self, org: str, token: str) -> SessionInfo: ...
     def revoke(self, token: str) -> None: ...
 
 
@@ -38,20 +38,18 @@ class IdentityService:
         self.repo = repo
         self.tenant = tenant
 
-    def open(
-        self, token: str | None, org: str | None = None, complex_id: str | None = None
-    ) -> tuple[str, SessionInfo]:
+    def open(self, token: str | None, org: str | None = None) -> tuple[str, SessionInfo]:
         target = org or self.tenant
         if token:
             existing = self.repo.resolve(token)
             if (
                 existing
-                and existing.org == (org or existing.org)
-                and existing.widget_complex == complex_id
+                and (org is None or existing.org == org)
+                and existing.widget_complex is None
             ):
                 return token, existing
         token = token_urlsafe(32)
-        return token, self.repo.guest(target, token, complex_id)
+        return token, self.repo.guest(target, token)
 
     def require(self, token: str | None) -> SessionInfo:
         info = self.repo.resolve(token) if token else None

@@ -1,3 +1,4 @@
+import { embedded, frameSession } from "./frame"
 import type { Job } from "./types"
 
 export class RequestError extends Error {
@@ -19,6 +20,8 @@ export async function api<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const headers = new Headers()
+  const frame = await frameSession()
+  if (frame) headers.set("Authorization", "Widget " + frame.token)
   if (project) headers.set("X-Project-Id", project)
   if (key) headers.set("Idempotency-Key", key)
   if (body !== undefined && !(body instanceof Blob)) headers.set("Content-Type", "application/json")
@@ -29,7 +32,7 @@ export async function api<T>(
       headers,
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
       signal,
-      credentials: "same-origin",
+      credentials: embedded ? "omit" : "same-origin",
     })
   } catch (error) {
     if (signal?.aborted) throw error

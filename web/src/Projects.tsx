@@ -367,7 +367,10 @@ export function Projects({
           )}
           {remove && (
             <div className="form">
-              <p>Все файлы, ссылки и версии будут удалены.</p>
+              <p>
+                Все файлы, ссылки и версии будут удалены. Запланированные просмотры отменим и передадим
+                запрос на удаление контакта в CRM.
+              </p>
               <button
                 className="secondary danger"
                 onClick={() =>

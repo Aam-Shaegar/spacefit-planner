@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { ShieldCheck } from "lucide-react"
 import { api, message, RequestError } from "./api"
 import { Busy, Modal } from "./ui"
+import { Sales } from "./Visits"
 import { Catalog } from "./Catalog"
 import { ManualFields } from "./PlanImport"
 import { PlanEditor } from "./PlanEditor"
@@ -97,6 +98,7 @@ export function Staff({ user, update, close }: Props) {
       </Modal>
     )
   const props = { user, run, busy, close, update, feedback }
+  if (user.role === "sales") return <Sales {...props} />
   if (user.role === "annotator") return <Annotations {...props} />
   return <Catalog {...props} />
 }

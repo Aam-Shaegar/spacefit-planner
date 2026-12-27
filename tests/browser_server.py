@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -17,10 +18,12 @@ from spacefit.repository.identity import PgIdentity
 from spacefit.repository.seed import seed
 from spacefit.repository.staff import grant
 from spacefit.worker import Worker
+from tests.partner import CrmStand, mailbox_server
+from tests.partner import serve as partner_service
 from tests.support import isolated
 
 
-def serve(db: Database, sock: socket.socket, settings: Settings) -> None:
+def serve(db: Database, sock: socket.socket, settings: Settings, mail) -> None:
     seed(db, 1)
     account = PgAccounts(db)
     email = "catalogue@example.com"
@@ -35,7 +38,7 @@ def serve(db: Database, sock: socket.socket, settings: Settings) -> None:
     stop = Event()
     worker = Worker(db, settings)
     background = Thread(
-        target=worker.serve, args=(("search", "import", "resync"), stop), daemon=True
+        target=worker.serve, args=(("search", "import", "resync", "crm"), stop), daemon=True
     )
     server = uvicorn.Server(
         uvicorn.Config(application(db, settings), access_log=False, log_level="error")
@@ -54,6 +57,8 @@ def serve(db: Database, sock: socket.socket, settings: Settings) -> None:
         account.issue(guest, link, email)
         print(json.dumps({"origin": settings.origin, "link": link}), flush=True)
         for command in sys.stdin:
+            if command.strip() == "contact":
+                print(re.search(r"Код ([0-9]{6})", mail.messages[-1])[1], flush=True)
             if command.strip() == "code":
                 if time.time() % 30 > 27:
                     time.sleep(30.1 - time.time() % 30)
@@ -76,7 +81,16 @@ def main() -> None:
         migrate(dsn)
         db = Database(dsn)
         try:
-            serve(db, sock, settings)
+            partner = CrmStand()
+            with partner_service(partner) as address, mailbox_server() as (mail, port):
+                os.environ.update(
+                    SPACEFIT_CRM_PROFILES=partner.profile(address),
+                    SPACEFIT_CONTACT_KEY=token_urlsafe(34),
+                    SPACEFIT_SMTP_HOST="127.0.0.1",
+                    SPACEFIT_SMTP_PORT=str(port),
+                    SPACEFIT_SMTP_TLS="0",
+                )
+                serve(db, sock, settings, mail)
         finally:
             db.close()
 

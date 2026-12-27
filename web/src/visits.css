@@ -1,0 +1,108 @@
+.visit-summary {
+  background: var(--pale);
+  border-radius: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.visit-summary strong {
+  font-size: 16px;
+}
+.visit-summary span {
+  color: #565172;
+  font-size: 13px;
+}
+.ordinary {
+  max-width: 1100px;
+  display: grid;
+  gap: 24px;
+  padding: clamp(16px, 4vw, 36px);
+  margin: auto;
+}
+.ordinary header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ordinary-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+}
+.ordinary .staff-box {
+  background: white;
+}
+.ordinary .staff-box strong {
+  font-size: 19px;
+}
+.ordinary-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 15px;
+}
+.sale-plan {
+  height: min(55dvh, 520px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  position: relative;
+  margin: 10px 0;
+}
+.sale-plan + p {
+  overflow-wrap: anywhere;
+}
+.widget-title {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.form p {
+  overflow-wrap: anywhere;
+}
+.staff-entry ~ .icon {
+  flex-shrink: 0;
+}
+@media (max-width: 720px) {
+  .top-end .account:has(~ .account) span {
+    display: none;
+  }
+  .widget-title {
+    max-width: 34%;
+    font-size: 12px;
+  }
+  .top-end:has(.staff-entry) {
+    gap: 4px;
+  }
+}
+.booking,
+.booking > form {
+  gap: 11px;
+}
+.booking .visit-summary {
+  gap: 3px;
+  padding: 12px 15px;
+}
+.booking p {
+  line-height: 1.4;
+}
+.booking .note {
+  padding: 10px 12px;
+}
+dialog:has(.booking) {
+  width: min(506px, calc(100vw - 28px));
+}
+.staff-box textarea[readonly] {
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.staff-box p {
+  overflow-wrap: anywhere;
+}

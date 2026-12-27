@@ -8,11 +8,13 @@ from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
 from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
-from spacefit.service.errors import BadInput
+from spacefit.service.errors import BadInput, Forbidden, Unauthenticated
 from spacefit.service.identity import IdentityService, authorize, privileged
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService
 from spacefit.service.vision import VisionService
+from spacefit.service.visits import LeadService
+from spacefit.service.widget import Widgets
 
 
 @dataclass(frozen=True)
@@ -25,10 +27,42 @@ class Services:
     vision: VisionService
     catalog: CatalogSync
     drawings: DrawingImport | None
+    widgets: Widgets
+    leads: LeadService
 
 
 def session(request: Request) -> SessionInfo:
-    return request.app.state.services.identity.require(request.cookies.get("sf_session"))
+    header = request.headers.get("Authorization", "")
+    widget = header.startswith("Widget ")
+    token = header[7:] if widget else request.cookies.get("sf_session")
+    info = request.app.state.services.identity.require(token)
+    if bool(info.widget_complex) != widget:
+        raise Unauthenticated("Неверная область сессии")
+    if widget:
+        route = request.url.path.removeprefix("/api/v1/").split("/")[0]
+        if route not in {
+            "identity",
+            "workspace",
+            "searches",
+            "layouts",
+            "furniture",
+            "choices",
+            "contacts",
+            "leads",
+            "exports",
+            "jobs",
+            "widget",
+        }:
+            raise Forbidden("Откройте полную версию сайта")
+        if info.variant == "standard" and route in {
+            "searches",
+            "layouts",
+            "furniture",
+            "exports",
+            "jobs",
+        }:
+            raise Forbidden("Выберите квартиру в каталоге")
+    return info
 
 
 def workspace(request: Request, write: bool = False) -> Scope:

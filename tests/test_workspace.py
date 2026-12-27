@@ -1,13 +1,10 @@
 import io
 import os
 import re
-import socket
-from email import message_from_bytes, policy
 
 import httpx
 import pyotp
 import pytest
-from aiosmtpd.controller import Controller
 from PIL import Image
 
 from spacefit.example import room_plan
@@ -128,34 +125,6 @@ def test_pdf_export_and_authorized_picture(live):
         assert "Диван" in text and "90 см" in text and "Студия у парка" in text
     assert client.delete("/api/v1/project").status_code == 202
     worker.once(("purge",))
-
-
-class Mailbox:
-    def __init__(self):
-        self.messages = []
-
-    async def handle_DATA(self, server, session, envelope):
-        self.messages.append(
-            message_from_bytes(envelope.content, policy=policy.default).get_content()
-        )
-        return "250 OK"
-
-
-@pytest.fixture
-def mailbox(monkeypatch):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    messages = Mailbox()
-    smtp = Controller(messages, hostname="127.0.0.1", port=port)
-    monkeypatch.setenv("SPACEFIT_SMTP_HOST", "127.0.0.1")
-    monkeypatch.setenv("SPACEFIT_SMTP_PORT", str(port))
-    monkeypatch.setenv("SPACEFIT_SMTP_TLS", "0")
-    smtp.start()
-    try:
-        yield messages
-    finally:
-        smtp.stop()
 
 
 def test_mail_login_and_viewer_role(mailbox, live):

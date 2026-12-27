@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client"
 import { useEffect, useRef, useState } from "react"
 import {
   Building2,
+  CalendarDays,
   ArrowLeft,
   ArrowLeftRight,
   Box,
@@ -29,6 +30,7 @@ import {
   draftOf,
   uuid,
   type Draft,
+  type Unit,
   type Job,
   type Position,
   type Session,
@@ -46,9 +48,14 @@ import { Profile, Projects, Compare, Share } from "./Projects"
 import { PlanImport } from "./PlanImport"
 import { useSource } from "./Source"
 import { Staff } from "./Staff"
+import { readableAccent } from "./theme"
+import { Visit, Visits, Ordinary } from "./Visits"
+import { announce, embedded, frameSession, tabStore, draftStore } from "./frame"
 
 type Page = "settings" | "plan" | "results"
 type Dialog =
+  | "visit"
+  | "visits"
   | "staff"
   | "account"
   | "projects"
@@ -63,13 +70,14 @@ type Dialog =
   | null
 const sessionParams = new URLSearchParams(location.hash.slice(1))
 const org = new URLSearchParams(location.search).get("org")
-const shareToken = sessionParams.get("share")
-const loginToken = sessionParams.get("login")
+const shareToken = embedded ? null : sessionParams.get("share")
+const loginToken = embedded ? null : sessionParams.get("login")
 const sessionUrl = "/session" + (org ? "?organization=" + encodeURIComponent(org) : "")
 const keyFor = (id: string) => "spacefit-draft-" + id
 const writable = () => window.navigator.onLine
 
 function App() {
+  const [appointment, pickUnit] = useState<Unit>()
   const [info, setInfo] = useState<Session | null>(null)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
   const [project, setProject] = useState("")
@@ -131,7 +139,7 @@ function App() {
       setBusy(false)
     }
     try {
-      localStorage.setItem(keyFor(project), JSON.stringify({ next, at: Date.now(), layout: active?.id }))
+      draftStore.setItem(keyFor(project), JSON.stringify({ next, at: Date.now(), layout: active?.id }))
     } catch {
       notify("Браузер не разрешил сохранить черновик.")
     }
@@ -203,7 +211,7 @@ function App() {
         if (seq !== current.current) return
         loaded.add(choice)
         setActive(view)
-        sessionStorage.setItem("spacefit-view-" + space, view.id)
+        tabStore.setItem("spacefit-view-" + space, view.id)
       }
       const previews = state.results.slice(0, 12).filter((r) => !loaded.has(r.layoutId))
       for (const row of previews) loaded.add(row.layoutId)
@@ -261,7 +269,7 @@ function App() {
       setDirty(false)
       setPast([])
       setFuture([])
-      localStorage.removeItem(keyFor(space))
+      draftStore.removeItem(keyFor(space))
       await collect(job.id, space, seq, abort.signal)
       if (seq === current.current) attempt.current = null
     } catch (e) {
@@ -272,7 +280,7 @@ function App() {
         e.current &&
         e.current !== user.catalogRevision
       ) {
-        const latest = await api<Session>(sessionUrl, "POST").catch(() => null)
+        const latest = await api<Session>("/identity").catch(() => null)
         if (latest && latest.catalogRevision !== user.catalogRevision && seq === current.current) {
           setInfo(latest)
           setError("Планы в каталоге обновились. Повторите поиск с теми же параметрами.")
@@ -303,7 +311,7 @@ function App() {
     setFuture([])
     setDirty(false)
     setSelected("")
-    sessionStorage.setItem("spacefit-view-" + space, id)
+    tabStore.setItem("spacefit-view-" + space, id)
     setProgress(group)
     await Promise.all(group.results.slice(0, 12).map((row) => load(row.layoutId, space)))
   }
@@ -314,7 +322,7 @@ function App() {
     setBusy(true)
     try {
       await readView(id)
-      localStorage.removeItem(keyFor(project))
+      draftStore.removeItem(keyFor(project))
     } catch (e) {
       showError(e)
     } finally {
@@ -328,7 +336,7 @@ function App() {
       if (seq !== current.current || project !== projectRef.current) return
       setActive(view)
       setPage("plan")
-      sessionStorage.setItem("spacefit-view-" + project, id)
+      tabStore.setItem("spacefit-view-" + project, id)
     } catch (e) {
       showError(e)
     }
@@ -353,7 +361,12 @@ function App() {
       return
     }
     let user: Session
-    if (loginToken && !info) {
+    const frame = await frameSession()
+    if (frame) {
+      user = frame.session
+      if (user.theme.primary)
+        document.documentElement.style.setProperty("--accent", readableAccent(user.theme.primary))
+    } else if (loginToken && !info) {
       history.replaceState(null, "", location.pathname + location.search)
       user = await api<Session>("/auth/verify", "POST", { token: loginToken })
       notify("Вы вошли в SpaceFit")
@@ -363,11 +376,13 @@ function App() {
       user = await api<Session>(sessionUrl, "POST")
     }
     setInfo(user)
-    const preferred = requested || sessionStorage.getItem("spacefit-project")
+    const preferred = requested || tabStore.getItem("spacefit-project")
     const projectId = (user.projects.find((p) => p.id === preferred) || user.projects[0]).id
-    sessionStorage.setItem("spacefit-project", projectId)
+    tabStore.setItem("spacefit-project", projectId)
     projectRef.current = projectId
     setProject(projectId)
+    if (embedded) announce("ready")
+    if (user.variant === "standard") return
     cache.current = {}
     setSnapshots({})
     setProgress(null)
@@ -377,16 +392,16 @@ function App() {
     setFuture([])
     const work = await api<Workspace>("/workspace", "GET", undefined, projectId)
     setWorkspace(work)
-    const restored = localStorage.getItem(keyFor(projectId))
+    const restored = draftStore.getItem(keyFor(projectId))
     let local: { next: Draft; at: number; layout?: string } | null = null
     if (restored) {
       try {
         local = JSON.parse(restored)
       } catch {
-        localStorage.removeItem(keyFor(projectId))
+        draftStore.removeItem(keyFor(projectId))
       }
     }
-    const viewId = local?.layout || sessionStorage.getItem("spacefit-view-" + projectId)
+    const viewId = local?.layout || tabStore.getItem("spacefit-view-" + projectId)
     const recent =
       work.layouts.find((l) => l.id === viewId) ||
       work.layouts.find((l) => l.searchId === work.layouts[0]?.searchId && l.status === "verified") ||
@@ -402,7 +417,7 @@ function App() {
       setDirty(true)
       notify("Черновик восстановлен на этом устройстве")
     } else {
-      if (restored) localStorage.removeItem(keyFor(projectId))
+      if (restored) draftStore.removeItem(keyFor(projectId))
       if (!recent) await run(start, projectId, user, false, true)
     }
   }
@@ -452,7 +467,7 @@ function App() {
     controller.current = abort
     setBusy(true)
     try {
-      const latest = await api<Session>(sessionUrl, "POST")
+      const latest = await api<Session>("/identity")
       setInfo(latest)
       await collect(id, project, seq, abort.signal)
     } catch (e) {
@@ -489,11 +504,11 @@ function App() {
   }
   const top = (
     <header className="top">
-      <a className="brand" href="/" aria-label="SpaceFit, главная">
+      <a className="brand" href={embedded ? undefined : "/"} aria-label="SpaceFit, главная">
         <img src="/mark.svg" alt="" width="34" height="34" />
         SpaceFit
       </a>
-      {!shareToken && (
+      {!shareToken && !embedded && (
         <>
           <nav>
             <button
@@ -517,7 +532,7 @@ function App() {
             </button>
           </nav>
           <div className="top-end">
-            {info?.role && info.role !== "sales" && (
+            {info?.role && (
               <button
                 className="account staff-entry"
                 aria-label="Кабинет"
@@ -528,13 +543,31 @@ function App() {
                 <span>Кабинет</span>
               </button>
             )}
+            {!viewer && (
+              <IconButton label="Мои просмотры" onClick={() => open("visits")}>
+                <CalendarDays />
+              </IconButton>
+            )}
             <IconButton label="Помощь" onClick={() => open("help")}>
               <CircleHelp />
             </IconButton>
-            <button className="account" onClick={handleLogin}>
+            <button className="account" aria-label={info?.email || "Войти"} onClick={handleLogin}>
               <UserRound size={17} />
               <span>{info?.email || "Войти"}</span>
             </button>
+          </div>
+        </>
+      )}
+      {embedded && (
+        <>
+          <span className="widget-title">{info?.name}</span>
+          <div className="top-end">
+            <IconButton label="Мои просмотры" onClick={() => open("visits")}>
+              <CalendarDays />
+            </IconButton>
+            <IconButton label="Помощь" onClick={() => open("help")}>
+              <CircleHelp />
+            </IconButton>
           </div>
         </>
       )}
@@ -587,6 +620,7 @@ function App() {
         </main>
       </>
     )
+  if (info?.variant === "standard" && project) return <Ordinary user={info} project={project} />
   if (!draft || !info || !workspace)
     return (
       <>
@@ -656,16 +690,20 @@ function App() {
                   <PencilRuler />
                 </IconButton>
               )}
-              <IconButton label="История версий" onClick={() => open("projects")}>
-                <History />
-              </IconButton>
-              <IconButton
-                label="Поделиться"
-                disabled={!active || dirty || viewer}
-                onClick={() => open("share")}
-              >
-                <Share2 />
-              </IconButton>
+              {!embedded && (
+                <>
+                  <IconButton label="История версий" onClick={() => open("projects")}>
+                    <History />
+                  </IconButton>
+                  <IconButton
+                    label="Поделиться"
+                    disabled={!active || dirty || viewer}
+                    onClick={() => open("share")}
+                  >
+                    <Share2 />
+                  </IconButton>
+                </>
+              )}
               <button
                 className="pdf secondary"
                 aria-label="Скачать PDF"
@@ -714,10 +752,12 @@ function App() {
               </div>
             )}
             <div className="board-top">
-              <button className="secondary upload" disabled={viewer} onClick={() => open("upload")}>
-                <FileUp size={17} />
-                Загрузить план
-              </button>
+              {!embedded && (
+                <button className="secondary upload" disabled={viewer} onClick={() => open("upload")}>
+                  <FileUp size={17} />
+                  Загрузить план
+                </button>
+              )}
               {progress?.replacementId && active?.stale && !dirty && (
                 <button
                   className="secondary"
@@ -779,10 +819,17 @@ function App() {
           <Box />
           Варианты {progress?.results.length || ""}
         </button>
-        <button onClick={() => open("projects")}>
-          <Folder />
-          Проекты
-        </button>
+        {embedded ? (
+          <button onClick={() => open("visits")}>
+            <CalendarDays />
+            Просмотры
+          </button>
+        ) : (
+          <button onClick={() => open("projects")}>
+            <Folder />
+            Проекты
+          </button>
+        )}
       </nav>
       {selectedItem && (
         <Detail
@@ -822,7 +869,7 @@ function App() {
           logout={async () => {
             try {
               await api("/session", "DELETE")
-              for (const p of info.projects) localStorage.removeItem(keyFor(p.id))
+              for (const p of info.projects) draftStore.removeItem(keyFor(p.id))
               location.reload()
             } catch (e) {
               close()
@@ -833,9 +880,33 @@ function App() {
       )}
       {modal === "details" && active && (
         <Modal title="Доступные квартиры" onClose={close}>
-          <ApartmentList view={active} />
+          {dirty && <p className="note">Чтобы передать изменения, сначала повторите поиск.</p>}
+          <ApartmentList
+            view={active}
+            choose={
+              viewer || dirty || active.stale
+                ? undefined
+                : (id) => {
+                    pickUnit(active.units.find((unit) => unit.id === id))
+                    open("visit")
+                  }
+            }
+          />
         </Modal>
       )}
+      {modal === "visit" && active && appointment && (
+        <Visit
+          user={info}
+          project={project}
+          unit={appointment}
+          layoutId={active.id}
+          close={() => {
+            close()
+            void refreshListing().catch(showError)
+          }}
+        />
+      )}
+      {modal === "visits" && <Visits project={project} close={close} />}
       {modal === "share" && active && (
         <Share project={project} view={active} workspace={workspace} refresh={refresh} close={close} />
       )}

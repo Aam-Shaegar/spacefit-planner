@@ -35,3 +35,5 @@ python -m spacefit.cli api
 ## Чертежи и организация
 
 Для работы с изображениями подключите закрытое хранилище и запустите [сервис распознавания](docs/integrations/recognition.md). Параметры и ограничения модели приведены в [паспорте обучения](docs/ml/training.md). Для работы с организацией используйте [инструкцию кабинета](docs/user/catalog.md), [пример остатков](examples/stock.csv) и [контракт каталога](docs/api/catalog.md).
+
+Для встраивания и записи на просмотр изучите [установку виджета](docs/integrations/widget.md), [профили CRM](docs/integrations/crm.md), [API заявок](docs/api/visits.md) и [условия пилота](docs/operations/pilot.md). По умолчанию внешние каналы отключены.

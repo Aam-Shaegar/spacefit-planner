@@ -17,6 +17,10 @@ export async function server() {
   const info = JSON.parse(await read()) as { origin: string; link: string }
   return {
     origin: info.origin,
+    async contact() {
+      child.stdin.write("contact\n")
+      return read()
+    },
     async openAdmin(page: Page) {
       await page.goto(info.origin + "/#login=" + info.link)
       await page.getByRole("button", { name: "Кабинет", exact: true }).click()

@@ -28,3 +28,4 @@ function check(dir) {
 }
 check("src")
 check("tests")
+check("public")

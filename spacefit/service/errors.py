@@ -18,7 +18,9 @@ class BadInput(Exception):
 
 class Conflict(Exception):
     def __init__(self, current: str | None):
-        super().__init__("Версия изменилась. Сохраните изменения как копию.")
+        super().__init__(
+            "Данные изменились или запрос уже выполнен с другими параметрами. Обновите сведения."
+        )
         self.current = current
 
 

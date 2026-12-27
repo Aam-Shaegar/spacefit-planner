@@ -58,6 +58,7 @@ export type Unit = {
   floor: number
   stale: boolean
   complexId: string
+  planRevision: string
 }
 export type Result = {
   planRevision: string
@@ -104,6 +105,7 @@ export type Session = {
   elevated: boolean
   catalogRevision: string
   widgetComplex: string | null
+  variant: "standard" | "widget" | null
   credits: number
   theme: { primary?: string; title?: string }
 }

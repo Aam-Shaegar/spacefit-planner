@@ -21,7 +21,13 @@ from spacefit.service.identity import authorize
 from spacefit.transport.catalog import catalog_routes, stock_routes
 from spacefit.transport.context import Services, editable, project, session
 from spacefit.transport.vision import recognition_routes
+from spacefit.transport.visits import visit_routes
+from spacefit.transport.widget import widget_routes
 from spacefit.transport.workspace import routes
+
+
+def policy(ancestor: str = "'none'") -> str:
+    return f"default-src 'self'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors {ancestor}; object-src 'none'; form-action 'self'"
 
 
 def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
@@ -45,7 +51,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers.setdefault(
             "Content-Security-Policy",
-            "default-src 'self'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'",
+            policy(),
         )
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "private, no-store"
@@ -143,6 +149,8 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         return services.searches.layout(scope, identifier)
 
     app.include_router(routes(services))
+    app.include_router(widget_routes(services))
+    app.include_router(visit_routes(services))
     app.include_router(catalog_routes(services))
     app.include_router(stock_routes(services))
     app.include_router(recognition_routes(services))

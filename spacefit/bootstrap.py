@@ -15,6 +15,7 @@ from spacefit.adapters.recognition import HttpExtractor
 from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
 from spacefit.domain.catalog import Feed
+from spacefit.domain.model import Identifier
 from spacefit.geometry.solver import CpSatSolver
 from spacefit.geometry.validator import PolygonValidator
 from spacefit.repository.accounts import PgAccounts
@@ -24,21 +25,27 @@ from spacefit.repository.collaboration import PgCollaboration
 from spacefit.repository.db import Database
 from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.identity import PgIdentity
+from spacefit.repository.leads import PgLeads
 from spacefit.repository.management import PgManagement
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
 from spacefit.repository.vision import PgVision
+from spacefit.repository.widget import PgWidgets
 from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
 from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
+from spacefit.service.errors import Forbidden
 from spacefit.service.identity import IdentityService
+from spacefit.service.partners import Profiles
 from spacefit.service.placement import PlacementService
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService, SearchWorker
 from spacefit.service.vision import VisionService, VisionWorker
+from spacefit.service.visits import LeadService
+from spacefit.service.widget import Widgets
 from spacefit.transport.context import Services
-from spacefit.transport.http import create_app
+from spacefit.transport.http import create_app, policy
 
 
 def object_store(settings: Settings) -> S3Store | None:
@@ -59,10 +66,9 @@ def object_store(settings: Settings) -> S3Store | None:
     )
 
 
-def application(db: Database, settings: Settings) -> FastAPI:
-    store = object_store(settings)
+def mail_service(settings: Settings) -> SmtpMail:
     env = os.environ
-    mail = SmtpMail(
+    return SmtpMail(
         env.get("SPACEFIT_SMTP_HOST", ""),
         int(env.get("SPACEFIT_SMTP_PORT", 587)),
         env.get("SPACEFIT_SMTP_FROM", "spacefit@example.invalid"),
@@ -70,8 +76,26 @@ def application(db: Database, settings: Settings) -> FastAPI:
         env.get("SPACEFIT_SMTP_PASSWORD", ""),
         settings.environment != "development" or env.get("SPACEFIT_SMTP_TLS", "1") == "1",
     )
+
+
+def lead_service(db: Database, settings: Settings, mail: SmtpMail) -> LeadService:
+    return LeadService(
+        PgLeads(db),
+        Profiles(os.getenv("SPACEFIT_CRM_PROFILES", "[]"), settings.environment == "development"),
+        os.getenv("SPACEFIT_CONTACT_KEY", ""),
+        mail,
+        bool(mail.host),
+    )
+
+
+def application(db: Database, settings: Settings) -> FastAPI:
+    store = object_store(settings)
+    env = os.environ
+    mail = mail_service(settings)
     factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
     services = Services(
+        widgets=Widgets(PgWidgets(db)),
+        leads=lead_service(db, settings, mail),
         catalog=CatalogSync(
             PgManagement(db),
             PgPlanRepository(db),
@@ -116,6 +140,16 @@ def application(db: Database, settings: Settings) -> FastAPI:
         @app.get("/", include_in_schema=False)
         def homepage() -> FileResponse:
             return FileResponse(directory / "index.html", headers={"Cache-Control": "no-cache"})
+
+        @app.get("/embed/{org}/{complex_id}", include_in_schema=False)
+        def widget(org: Identifier, complex_id: Identifier, parent: str) -> FileResponse:
+            if parent == settings.origin:
+                raise Forbidden("Выберите отдельный сайт партнёра")
+            services.widgets.check(org, complex_id, parent)
+            return FileResponse(
+                directory / "index.html",
+                headers={"Cache-Control": "no-store", "Content-Security-Policy": policy(parent)},
+            )
 
         app.mount("/", StaticFiles(directory=directory), name="web")
     return app
