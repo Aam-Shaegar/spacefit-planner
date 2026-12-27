@@ -1,8 +1,27 @@
 import os
+import re
 from time import monotonic, sleep
 from uuid import uuid4
 
 import httpx
+
+
+def web_ready(client: httpx.Client) -> None:
+    page = client.get("/").raise_for_status()
+    if (
+        page.headers.get("content-type", "").split(";")[0] != "text/html"
+        or 'id="root"' not in page.text
+    ):
+        raise ValueError("Главная страница приложения недоступна")
+    assets = re.findall(r'(?:src|href)="(/assets/[A-Za-z0-9._-]+\.(js|css))"', page.text)
+    formats = {"js": {"application/javascript", "text/javascript"}, "css": {"text/css"}}
+    if {kind for _, kind in assets} != set(formats):
+        raise ValueError("Проверьте сборку скриптов и стилей")
+    for path, kind in assets:
+        resource = client.get(path).raise_for_status()
+        mime = resource.headers.get("content-type", "").split(";")[0]
+        if mime not in formats[kind] or not resource.content:
+            raise ValueError("Получен пустой ресурс или неожиданный тип содержимого")
 
 
 def smoke(origin: str) -> None:

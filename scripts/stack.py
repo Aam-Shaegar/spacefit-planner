@@ -13,7 +13,7 @@ from psycopg.conninfo import make_conninfo
 from scripts.fetch_tools import verified
 from scripts.lab import BUILDS
 from scripts.local import environment
-from scripts.smoke import smoke
+from scripts.smoke import smoke, web_ready
 
 ROOT = Path(".local/stack").resolve()
 SECRETS = ROOT / "access"
@@ -207,7 +207,7 @@ def verify(env: dict[str, str]) -> None:
             ready = client.get(url).raise_for_status().json()
             assert ready["artifact"] == env["SF_" + label + "_SHA256"]
             assert ready["version"] == env["SF_" + label + "_VERSION"]
-        assert "SpaceFit" in client.get("/").raise_for_status().text
+        web_ready(client)
         client.get("/embed.js").raise_for_status()
         client.get("/third-party.txt").raise_for_status()
         smoke(origin)
