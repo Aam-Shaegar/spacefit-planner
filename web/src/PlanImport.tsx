@@ -361,6 +361,7 @@ export function ManualFields({ plan, change }: { plan: Plan; change: (value: Pla
 }
 
 export type ImportProps = {
+  recognition: boolean
   workspace: Pick<Workspace, "assets">
   catalog?: { typeId: string; currentId: string; title: string }
   project: string
@@ -372,6 +373,7 @@ export type ImportProps = {
   signedIn: boolean
 }
 export function PlanImport({
+  recognition,
   workspace,
   catalog,
   project,
@@ -505,6 +507,11 @@ export function PlanImport({
               }}
             />
           </label>
+          {!recognition && (
+            <p className="sub">
+              Чертёж откроется для ручного обмера. Размеры также можно ввести без файла.
+            </p>
+          )}
           <button className="secondary" onClick={() => setEditing(true)}>
             <PencilRuler size={18} />
             Ввести размеры вручную
@@ -519,6 +526,7 @@ export function PlanImport({
         </div>
       ) : !editing && asset ? (
         <Scan
+          recognition={recognition}
           project={project}
           asset={asset}
           back={() => setAsset(null)}
@@ -561,7 +569,10 @@ export function PlanImport({
                   attach(undefined)
                   setReference(undefined)
                   setEditing(false)
-                  change(newRoom())
+                  change({
+                    ...newRoom(),
+                    ...(catalog ? { typeId: catalog.typeId, title: catalog.title } : {}),
+                  })
                   confirm(false)
                   allow(false)
                 }}
@@ -577,6 +588,12 @@ export function PlanImport({
               void save()
             }}
           >
+            {reference && !evidence && (
+              <p className="manual-tip">
+                <strong>Размеры в полях взяты из примера.</strong> Перенесите с чертежа длины стен,
+                положение дверей и окон. Исходник служит для сверки.
+              </p>
+            )}
             <ManualFields
               plan={plan}
               change={(value) => {

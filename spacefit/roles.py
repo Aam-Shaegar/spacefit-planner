@@ -98,7 +98,9 @@ def configure(
         )
         conn.execute(sql.SQL("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO {}").format(server))
         conn.execute(
-            sql.SQL("REVOKE INSERT,UPDATE,DELETE ON schema_changes FROM {}").format(server)
+            sql.SQL(
+                "REVOKE INSERT,UPDATE,DELETE ON schema_changes,spacefit_installation FROM {}"
+            ).format(server)
         )
         conn.execute(
             sql.SQL(

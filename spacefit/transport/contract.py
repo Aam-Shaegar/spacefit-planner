@@ -74,7 +74,7 @@ class SpaceFitAPI(FastAPI):
             return self.openapi_schema
         schema = super().openapi()
         schema["components"]["securitySchemes"].update(
-            Browser={"type": "apiKey", "in": "cookie", "name": "sf_session"},
+            Browser={"type": "apiKey", "in": "cookie", "name": self.state.cookie},
             Widget={
                 "type": "apiKey",
                 "in": "header",

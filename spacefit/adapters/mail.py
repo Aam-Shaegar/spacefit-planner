@@ -2,6 +2,8 @@ import base64
 import io
 import smtplib
 import ssl
+from collections.abc import Iterator
+from contextlib import contextmanager
 from email.message import EmailMessage
 
 import pyotp
@@ -23,23 +25,28 @@ class SmtpMail:
         self.password = password
         self.tls = tls
 
-    def send(self, email: str, subject: str, body: str) -> None:
+    @contextmanager
+    def connection(self) -> Iterator[smtplib.SMTP]:
         if not self.host:
             raise Unavailable("Почтовый сервер не подключён")
-        message = EmailMessage()
-        message["Subject"] = subject
-        message["From"] = self.sender
-        message["To"] = email
-        message.set_content(body)
         try:
             with smtplib.SMTP(self.host, self.port, timeout=8) as client:
                 if self.tls:
                     client.starttls(context=ssl.create_default_context())
                 if self.username:
                     client.login(self.username, self.password)
-                client.send_message(message)
+                yield client
         except (OSError, smtplib.SMTPException) as exc:
             raise Unavailable("Не удалось доставить письмо. Повторите позже.") from exc
+
+    def send(self, email: str, subject: str, body: str) -> None:
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = self.sender
+        message["To"] = email
+        message.set_content(body)
+        with self.connection() as client:
+            client.send_message(message)
 
 
 def qr_image(uri: str) -> str:

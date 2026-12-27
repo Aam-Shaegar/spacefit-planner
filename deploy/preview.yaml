@@ -1,0 +1,4 @@
+services:
+  api:
+    environment:
+      SPACEFIT_PREVIEW_MAIL: "1"

@@ -31,6 +31,7 @@ type Estimate = {
 }
 type Reading = { result: Extraction; id: string }
 type Props = {
+  recognition: boolean
   project: string
   asset: Asset
   back: () => void
@@ -45,7 +46,7 @@ const control = (): Control => ({
   endpointPx: 0.5,
 })
 
-export function Scan({ project, asset, back, manual, edit }: Props) {
+export function Scan({ recognition, project, asset, back, manual, edit }: Props) {
   const [page, current] = useState(0)
   const [crop, change] = useState<Crop>(whole)
   const [prediction, set] = useState<Reading>()
@@ -127,36 +128,44 @@ export function Scan({ project, asset, back, manual, edit }: Props) {
         <h3>
           Страница {page + 1} из {asset.pages.length}
         </h3>
-        <label>
-          Тип исходника
-          <select value={source} disabled={!!busy} onChange={(e) => assign(e.target.value)}>
-            {asset.mime === "application/pdf" && <option value="pdf">Чертёж PDF</option>}
-            <option value="scan">Скан</option>
-            <option value="photo">Фотография</option>
-          </select>
-        </label>
+        {recognition && (
+          <label>
+            Тип исходника
+            <select value={source} disabled={!!busy} onChange={(e) => assign(e.target.value)}>
+              {asset.mime === "application/pdf" && <option value="pdf">Чертёж PDF</option>}
+              <option value="scan">Скан</option>
+              <option value="photo">Фотография</option>
+            </select>
+          </label>
+        )}
         <p>
           Выделите квартиру рамкой на странице. Включите в неё две размерные линии по разным осям. Можно
           указать границы числами.
         </p>
-        <button
-          className="primary"
-          disabled={
-            !!busy || !image.url || crop.right - crop.left < 0.02 || crop.bottom - crop.top < 0.02
-          }
-          onClick={recognize}
-        >
-          {busy ? (
-            <Busy text={busy} />
-          ) : (
-            <>
-              <ScanLine size={17} />
-              Распознать план
-            </>
-          )}
-        </button>
+        {recognition ? (
+          <button
+            className="primary"
+            disabled={
+              !!busy || !image.url || crop.right - crop.left < 0.02 || crop.bottom - crop.top < 0.02
+            }
+            onClick={recognize}
+          >
+            {busy ? (
+              <Busy text={busy} />
+            ) : (
+              <>
+                <ScanLine size={17} />
+                Распознать план
+              </>
+            )}
+          </button>
+        ) : (
+          <p className="sub">
+            Сверяйте размеры с чертежом при вводе. Автоматическое распознавание не подключено.
+          </p>
+        )}
         {error && <p role="alert">{error}</p>}
-        <button className="secondary" onClick={() => manual(request)}>
+        <button className={recognition ? "secondary" : "primary"} onClick={() => manual(request)}>
           <FilePlus2 size={17} />
           Ввести размеры вручную
         </button>

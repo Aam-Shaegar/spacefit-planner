@@ -1026,6 +1026,7 @@ function App() {
       )}
       {(modal === "upload" || modal === "editPlan") && (
         <PlanImport
+          recognition={!!info.recognitionEnabled}
           metadata={underlay.source}
           signedIn={!!info.email}
           owner={projectInfo?.role === "owner"}

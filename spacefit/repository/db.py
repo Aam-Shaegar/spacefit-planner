@@ -24,10 +24,22 @@ def json_value(value: Value) -> Jsonb:
     return Jsonb(value.model_dump(mode="json", by_alias=True))
 
 
-def migrate(dsn: str) -> list[str]:
+def migrate(dsn: str, *, installation: tuple[str, str] | None = None) -> list[str]:
     applied = []
     with psycopg.connect(dsn) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('spacefit.migrations'))")
+        if installation:
+            schema = conn.execute(
+                "SELECT current_schema(),to_regclass('spacefit_installation'),EXISTS(SELECT 1 FROM pg_tables WHERE schemaname=current_schema())"
+            ).fetchone()
+            if not schema or schema[0] != "public":
+                raise ValueError("Для отдельной установки нужна схема public")
+            if schema[2] and (
+                not schema[1]
+                or conn.execute("SELECT org,instance FROM spacefit_installation").fetchall()
+                != [installation]
+            ):
+                raise ValueError("Выберите отдельную пустую базу или профиль этой установки")
         conn.execute(
             "CREATE TABLE IF NOT EXISTS schema_changes (file text PRIMARY KEY, digest text NOT NULL, applied_at timestamptz DEFAULT now())"
         )
@@ -46,6 +58,11 @@ def migrate(dsn: str) -> list[str]:
                 "INSERT INTO schema_changes(file,digest) VALUES(%s,%s)", (path.name, digest)
             )
             applied.append(path.name)
+        if installation:
+            conn.execute(
+                "INSERT INTO spacefit_installation(org,instance) VALUES(%s,%s) ON CONFLICT DO NOTHING",
+                installation,
+            )
     return applied
 
 

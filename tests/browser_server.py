@@ -175,7 +175,7 @@ def serve(
 def main() -> None:
     base = os.environ["SPACEFIT_TEST_DSN"]
     storage = {}
-    if "--models" in sys.argv:
+    if "--models" in sys.argv or "--storage" in sys.argv:
         storage = {
             "SPACEFIT_S3_" + key: os.environ["SPACEFIT_S3_" + key]
             for key in ("ENDPOINT", "ACCESS", "SECRET")
@@ -193,7 +193,7 @@ def main() -> None:
             partner = CrmStand()
             checkout = CheckoutStand()
             with (
-                models(db, storage),
+                models(db, storage, recognition="--models" in sys.argv),
                 partner_service(partner) as address,
                 mailbox_server() as (mail, port),
                 partner_service(checkout) as provider,

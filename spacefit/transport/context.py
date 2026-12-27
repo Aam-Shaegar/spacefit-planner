@@ -62,7 +62,7 @@ class Services:
 def session(request: Request) -> SessionInfo:
     header = request.headers.get("Authorization", "")
     widget = header.startswith("Widget ")
-    token = header[7:] if widget else request.cookies.get("sf_session")
+    token = header[7:] if widget else request.cookies.get(request.app.state.cookie)
     info = request.app.state.services.identity.require(token)
     request.state.org = info.org
     if bool(info.widget_complex) != widget:

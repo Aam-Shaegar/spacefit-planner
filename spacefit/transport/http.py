@@ -38,7 +38,9 @@ def policy(ancestor: str = "'none'") -> str:
     return f"default-src 'self'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors {ancestor}; object-src 'none'; form-action 'self'"
 
 
-def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
+def create_app(
+    services: Services, origin: str, ready: Callable[[], bool], *, cookie: str = "sf_session"
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         closed = asyncio.Event()
@@ -63,12 +65,13 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
         },
         title="SpaceFit",
-        version="1.10.0",
+        version="1.11.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
     )
     app.state.services = services
+    app.state.cookie = cookie
     app.state.origin = origin
     app.state.secure = origin.startswith("https://")
 
@@ -151,22 +154,22 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         services.accounts.throttle(
             "guest/" + (request.client.host if request.client else "unknown"), 120
         )
-        token, info = services.identity.open(request.cookies.get("sf_session"), organization)
+        token, info = services.identity.open(request.cookies.get(cookie), organization)
         request.state.org = info.org
         response.set_cookie(
-            "sf_session",
+            cookie,
             token,
             max_age=30 * 86400 if info.email else 86400,
             httponly=True,
             secure=app.state.secure,
             samesite="lax",
         )
-        return info
+        return info.model_copy(update={"recognition_enabled": services.company.recognition})
 
     @app.delete("/api/v1/session", status_code=204)
     def end_session(request: Request, response: Response) -> None:
-        services.identity.sign_out(request.cookies.get("sf_session"))
-        response.delete_cookie("sf_session")
+        services.identity.sign_out(request.cookies.get(cookie))
+        response.delete_cookie(cookie, secure=app.state.secure, httponly=True, samesite="lax")
 
     @app.post("/api/v1/furniture", status_code=201)
     def furniture(body: FurnitureRevision, scope: Annotated[Scope, Depends(editable)]) -> Started:

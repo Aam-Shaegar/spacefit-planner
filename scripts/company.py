@@ -1,0 +1,315 @@
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import webbrowser
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from secrets import token_urlsafe
+from typing import Any
+
+import httpx
+from pydantic import EmailStr, TypeAdapter, ValidationError
+
+from scripts.company_stack import ROOT, Stack, build, resolve, revision
+from scripts.install_config import (
+    Mode,
+    create,
+    private_bytes,
+    questionnaire,
+    read_customer,
+    read_profile,
+    secure_directory,
+    write_private,
+)
+
+
+@contextmanager
+def locked(directory: Path) -> Iterator[None]:
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    secure_directory(directory)
+    with (directory / ".lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def replace(path: Path, body: dict) -> None:
+    temporary = path.with_name("." + token_urlsafe(12))
+    write_private(temporary, body)
+    os.replace(temporary, path)
+
+
+def invitation(stack: Stack, *, recover: bool = False) -> None:
+    ticket = {"email": stack.app.admin, "code": token_urlsafe(24)}
+    stack.issue(ticket, recover)
+    replace(stack.root / "first.json", {**ticket, "expires": int(time.time()) + 86340})
+
+
+def access(stack: Stack) -> dict[str, Any]:
+    state = stack.commission("manage")
+    path = stack.root / "first.json"
+    if state["activated"] or not state["pending"]:
+        path.unlink(missing_ok=True)
+    return state
+
+
+def credentials(stack: Stack) -> dict[str, str]:
+    path = stack.root / "first.json"
+    if not path.exists():
+        raise ValueError("Нет ожидающего кода на этом компьютере")
+    ticket = json.loads(private_bytes(path))
+    if ticket["expires"] <= time.time() or stack.app.admin != ticket["email"]:
+        raise ValueError("Перевыпустите приглашение")
+    return {"email": ticket["email"], "code": ticket["code"]}
+
+
+def verify(stack: Stack) -> dict[str, Any]:
+    base = f"http://127.0.0.1:{stack.app.port}"
+    with httpx.Client(base_url=base, trust_env=False, timeout=8) as client:
+        if not client.get("/health/ready").raise_for_status().json()["ready"]:
+            raise ValueError("API ещё не готов")
+        page = client.get("/").raise_for_status()
+        resources = re.findall(r'(?:src|href)="(/assets/[^"]+\.(?:js|css))"', page.text)
+        if len(resources) < 2:
+            raise ValueError("Проверьте образ сайта")
+        for resource in resources:
+            client.get(resource).raise_for_status()
+    results = {"org": stack.app.org, "mode": stack.app.mode, "version": stack.version, "web": True}
+    for service in ("api", "worker"):
+        print("Проверяется", service, flush=True)
+        results[service] = stack.commission(service)
+    return {**results, **access(stack)}
+
+
+def verify_images(release: dict) -> None:
+    for name, digest in release["images"].items():
+        if resolve(name) != digest:
+            raise ValueError(
+                "Образ изменился или отсутствует. Восстановите проверенные образы выпуска."
+            )
+
+
+def activate(stack: Stack) -> None:
+    stack.compose("up", "-d", "--wait", "--wait-timeout", "120", "api", "worker")
+
+
+def deploy(stack: Stack, *, force: bool = False) -> dict:
+    print("Проверяются образы", stack.version, flush=True)
+    tags = build(stack.version, stack.local, force=force)
+    stack.compose("config", "--quiet")
+    if stack.local:
+        stack.compose("up", "-d", "--wait", "--wait-timeout", "120", "db", "storage")
+    print("Проверяются назначение базы и миграции", flush=True)
+    migrated = stack.commission("migrate")
+    stack.compose("run", "--rm", "-T", "grants")
+    state = access(stack)
+    print("Запускаются сайт и обработчики", flush=True)
+    record = stack.root / "running.json"
+    old = json.loads(private_bytes(record)) if record.exists() else None
+    try:
+        activate(stack)
+        results = verify(stack)
+    except (OSError, subprocess.SubprocessError, httpx.HTTPError, ValueError):
+        if not old or old["version"] == stack.version:
+            raise
+        print("Проверка обновления не пройдена. Возвращаются предыдущие образы.", file=sys.stderr)
+        verify_images(old)
+        previous = load(stack.root.parent, stack.app.org)
+        activate(previous)
+        verify(previous)
+        raise ValueError(
+            "Обновление не применено. Предыдущий выпуск восстановлен и проверен."
+        ) from None
+    if not state["activated"] and not state["pending"]:
+        invitation(stack)
+        results["pending"] = True
+    if old and old["version"] != stack.version:
+        replace(stack.root / "previous.json", old)
+    replace(
+        record, {"version": stack.version, "images": tags, "date": datetime.now(UTC).isoformat()}
+    )
+    return {**results, **migrated}
+
+
+def load(home: Path, org: str, *, file: str = "running.json") -> Stack:
+    app = read_profile(home, org)
+    root = home / app.org
+    release = root / file
+    version = revision()
+    if release.exists():
+        version = json.loads(private_bytes(release))["version"]
+        if not re.fullmatch(r"[a-f0-9]{20}", version):
+            raise ValueError("Неверная запись о выпуске")
+    return Stack(app, root, version)
+
+
+def rollback(home: Path, org: str) -> dict:
+    current = load(home, org)
+    before = current.root / "previous.json"
+    running = current.root / "running.json"
+    previous = json.loads(private_bytes(before))
+    record = json.loads(private_bytes(running))
+    verify_images(previous)
+    target = load(home, org, file="previous.json")
+    activate(target)
+    result = verify(target)
+    replace(running, previous)
+    replace(before, record)
+    return result
+
+
+def demo_sign_in(stack: Stack) -> str:
+    if not stack.local:
+        raise ValueError("Для рабочего входа откройте ссылку из своей почты")
+    with httpx.Client(base_url=stack.app.origin, trust_env=False, timeout=10) as client:
+        login = client.post("/api/v1/session").raise_for_status().json()
+        if login["org"] != stack.app.org:
+            raise ValueError("Порт занят другим сайтом")
+        client.post("/api/v1/auth/email", json={"email": stack.app.admin}).raise_for_status()
+    body = stack.letter(stack.app.admin).get("body", "")
+    found = re.search(re.escape(stack.app.origin) + r"/#login=[\w-]{36,96}", body)
+    if not found:
+        raise ValueError("Не получено локальное письмо")
+    return found[0]
+
+
+def private_screen() -> None:
+    if not sys.stdout.isatty():
+        raise ValueError("Показывать коды можно только в интерактивном терминале")
+
+
+def main() -> None:
+    cli = argparse.ArgumentParser(description="Отдельная установка SpaceFit для одной компании")
+    cli.add_argument(
+        "--home",
+        type=Path,
+        default=Path(os.environ.get("SPACEFIT_HOME", ROOT / ".local" / "companies")),
+    )
+    commands = cli.add_subparsers(dest="action", required=True)
+    init = commands.add_parser("init", help="Создать изолированный профиль без запуска")
+    init.add_argument("org")
+    init.add_argument("--name", required=True)
+    init.add_argument("--port", type=int, default=53880)
+    init.add_argument("--subnet", help="Свободная подсеть контейнеров IPv4 от /24 до /28")
+    kind = init.add_mutually_exclusive_group(required=True)
+    kind.add_argument("--demo", action="store_true")
+    kind.add_argument(
+        "--production",
+        type=Path,
+        nargs="?",
+        const=Path("-"),
+        help="Пошаговая настройка или закрытый JSON",
+    )
+    kind.add_argument(
+        "--staging",
+        type=Path,
+        nargs="?",
+        const=Path("-"),
+        help="Настроить отдельный приёмочный стенд",
+    )
+    for task, help_text in (
+        ("up", "Собрать и запустить, при необходимости обновить"),
+        ("verify", "Сверить службы, доступы, хранилище и почту"),
+        ("status", "Показать контейнеры"),
+        ("stop", "Остановить без удаления данных"),
+        ("rollback", "Вернуть образы предыдущей совместимой версии"),
+        ("code", "Показать первый код в закрытом терминале"),
+        ("invite", "Заменить первое приглашение до активации"),
+        ("recover", "Восстановить единственного администратора"),
+        ("mail", "Показать последнее письмо локального стенда"),
+        ("enter", "Открыть локальную ссылку первого администратора"),
+    ):
+        parser = commands.add_parser(task, help=help_text)
+        parser.add_argument("org")
+        if task == "up":
+            parser.add_argument("--rebuild", action="store_true")
+        if task == "mail":
+            parser.add_argument("--address")
+        if task in ("rollback", "recover"):
+            parser.add_argument("--confirm", required=True)
+    args = cli.parse_args()
+    home = args.home.expanduser().absolute()
+    with locked(home):
+        if args.action == "init":
+            file = args.production or args.staging
+            customer = (
+                questionnaire() if file == Path("-") else (read_customer(file) if file else None)
+            )
+            mode: Mode = (
+                "development" if args.demo else ("staging" if args.staging else "production")
+            )
+            profile = create(
+                home,
+                args.org,
+                args.name,
+                args.port,
+                mode=mode,
+                customer=customer,
+                subnet=args.subnet,
+            )
+            print("Создан закрытый профиль", profile.org, profile.mode)
+            return
+        stack = load(home, args.org)
+        if args.action in ("recover", "rollback") and args.confirm != stack.app.org:
+            cli.error("Для подтверждения повторите идентификатор организации")
+        if args.action == "up":
+            stack = Stack(stack.app, stack.root, revision())
+            report = deploy(stack, force=args.rebuild)
+        elif args.action == "verify":
+            if (stack.root / "running.json").exists():
+                verify_images(json.loads(private_bytes(stack.root / "running.json")))
+            report = verify(stack)
+        elif args.action == "rollback":
+            report = rollback(home, args.org)
+        elif args.action == "status":
+            stack.compose("ps")
+            return
+        elif args.action == "stop":
+            stack.compose("stop")
+            return
+        elif args.action in ("invite", "recover"):
+            invitation(stack, recover=args.action == "recover")
+            print("Код перевыпущен. Для просмотра используйте команду code.")
+            return
+        elif args.action == "mail":
+            private_screen()
+            address = TypeAdapter(EmailStr).validate_python(args.address or stack.app.admin)
+            print(stack.letter(address).get("body", "Для адреса нет свежего письма"))
+            return
+        else:
+            private_screen()
+            info = access(stack)
+            if args.action == "code" or not info["activated"]:
+                entry = credentials(stack)
+                print("Укажите в профиле", entry["email"])
+                print("Код подключения", entry["code"])
+            if args.action == "enter":
+                url = demo_sign_in(stack)
+                if not webbrowser.open(url):
+                    print(url)
+            return
+        print(json.dumps(report, ensure_ascii=False))
+        print("Адрес компании", stack.app.origin)
+        if report["pending"]:
+            print(
+                "Приглашение ожидает активации. Используйте команду",
+                "enter" if stack.local else "code",
+                args.org,
+            )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ValidationError as error:
+        fields = [".".join(map(str, item["loc"])) for item in error.errors(include_input=False)]
+        raise SystemExit("Проверьте параметры " + ", ".join(fields)) from None
+    except (OSError, subprocess.SubprocessError, httpx.HTTPError, ValueError) as error:
+        detail = str(error) if type(error) is ValueError else type(error).__name__
+        raise SystemExit("Операция прервана. " + detail) from None

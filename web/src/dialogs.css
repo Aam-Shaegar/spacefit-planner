@@ -1132,3 +1132,15 @@ button.history-info:hover,
   position: absolute;
   height: 100%;
 }
+.manual-tip {
+  margin: 0;
+  padding: 11px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #694315;
+  background: #fff6df;
+  border-radius: 12px;
+}
+.manual-tip strong {
+  display: block;
+}

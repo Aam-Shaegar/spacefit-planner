@@ -125,6 +125,7 @@ export type Session = {
   elevated: boolean
   elevatedUntil?: string | null
   staffInvited?: boolean
+  recognitionEnabled?: boolean
   catalogRevision: string
   widgetComplex: string | null
   variant: "standard" | "widget" | null

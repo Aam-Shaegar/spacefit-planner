@@ -3,10 +3,15 @@ import { createInterface } from "node:readline"
 import { once } from "node:events"
 import type { Page } from "@playwright/test"
 
-export async function server(withModels = false, empty = false) {
+export async function server(withModels: boolean | "storage" = false, empty = false) {
   const child = spawn(
     "python",
-    ["-m", "tests.browser_server", ...(withModels ? ["--models"] : []), ...(empty ? ["--empty"] : [])],
+    [
+      "-m",
+      "tests.browser_server",
+      ...(withModels ? [withModels === "storage" ? "--storage" : "--models"] : []),
+      ...(empty ? ["--empty"] : []),
+    ],
     {
       cwd: "..",
       stdio: ["pipe", "pipe", "inherit"],

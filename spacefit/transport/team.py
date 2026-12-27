@@ -26,11 +26,11 @@ def team_routes(s: Services) -> APIRouter:
     @router.post("/auth/register")
     def register_factor(body: Claim, user: User, request: Request) -> Enrollment:
         s.accounts.throttle("enroll/" + user.actor, 5, 300)
-        return s.team.start(user, request.cookies["sf_session"], body.code)
+        return s.team.start(user, request.cookies[request.app.state.cookie], body.code)
 
     @router.post("/auth/register/confirm", status_code=204)
     def confirm_factor(body: Confirm, user: User, request: Request) -> None:
         s.accounts.throttle("confirm/" + user.actor, 5, 300)
-        s.team.complete(user, request.cookies["sf_session"], body)
+        s.team.complete(user, request.cookies[request.app.state.cookie], body)
 
     return router

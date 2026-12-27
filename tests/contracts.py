@@ -58,11 +58,36 @@ def examples(doc: Path, models: tuple[type[Value], ...]) -> list[Value]:
     return output
 
 
+def check_customer_template(doc: Path) -> int:
+    from secrets import token_urlsafe
+
+    from scripts.install_config import Customer
+
+    blocks = re.findall(r"^```json\n(.*?)\n```$", doc.read_text(), re.S | re.M)
+    if len(blocks) != 1:
+        raise ValueError("Ожидается один шаблон установки")
+    raw = json.loads(blocks[0])
+    for section, fields in (
+        ("database", ("owner_password", "runtime_password")),
+        ("storage", ("access", "secret", "worker_access", "worker_secret")),
+        ("email", ("password",)),
+    ):
+        for field in fields:
+            if raw[section][field] != "":
+                raise ValueError("Оставьте поля секретов пустыми")
+            raw[section][field] = token_urlsafe(34)
+    Customer.model_validate(raw)
+    return 1
+
+
 def verify_examples() -> int:
     total = 0
     for doc in documents():
         name = doc.relative_to(ROOT).as_posix().removeprefix("docs/")
-        total += len(examples(doc, EXAMPLES.get(name, ())))
+        if name == "operations/installation.md":
+            total += check_customer_template(doc)
+        else:
+            total += len(examples(doc, EXAMPLES.get(name, ())))
     for name in EXAMPLES:
         if not (ROOT / "docs" / name).is_file():
             raise ValueError(f"Пример потерян {name}")
@@ -79,7 +104,7 @@ def link(root: Path, doc: Path, destination: str) -> str | None:
         raise ValueError("Закрытая ссылка")
     if url.hostname and url.scheme == "https":
         return destination
-    if url.hostname == "127.0.0.1" and url.scheme == "http" and url.port in {51880, 52880}:
+    if url.hostname == "127.0.0.1" and url.scheme == "http" and url.port in {51880, 52880, 53880}:
         return None
     if url.scheme or url.netloc:
         raise ValueError(f"Неизвестный адрес в {doc.name}")

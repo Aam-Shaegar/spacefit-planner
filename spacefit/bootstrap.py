@@ -12,6 +12,7 @@ from pydantic import TypeAdapter
 from spacefit.adapters.inspector import ProcessInspector
 from spacefit.adapters.mail import SmtpMail, TotpVerifier
 from spacefit.adapters.partners import PaymentClient
+from spacefit.adapters.preview import PreviewMail
 from spacefit.adapters.recognition import HttpExtractor
 from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
@@ -79,8 +80,10 @@ def object_store(settings: Settings) -> S3Store | None:
     )
 
 
-def mail_service(settings: Settings) -> SmtpMail:
+def mail_service(settings: Settings) -> SmtpMail | PreviewMail:
     env = os.environ
+    if env.get("SPACEFIT_PREVIEW_MAIL") == "1":
+        return PreviewMail(settings)
     return SmtpMail(
         env.get("SPACEFIT_SMTP_HOST", ""),
         int(env.get("SPACEFIT_SMTP_PORT", 587)),
@@ -91,7 +94,7 @@ def mail_service(settings: Settings) -> SmtpMail:
     )
 
 
-def lead_service(db: Database, settings: Settings, mail: SmtpMail) -> LeadService:
+def lead_service(db: Database, settings: Settings, mail: SmtpMail | PreviewMail) -> LeadService:
     return LeadService(
         PgLeads(db),
         Profiles(os.getenv("SPACEFIT_CRM_PROFILES", "[]"), settings.environment == "development"),
@@ -182,7 +185,10 @@ def application(db: Database, settings: Settings) -> FastAPI:
         except (OperationalError, PoolTimeout):
             return False
 
-    app = create_app(services, settings.origin, ready)
+    cookie = "sf_session"
+    if isinstance(mail, PreviewMail):
+        cookie += "_" + settings.origin.rsplit(":", 1)[1]
+    app = create_app(services, settings.origin, ready, cookie=cookie)
     directory = Path(env.get("SPACEFIT_WEB", "web/dist"))
     if (directory / "index.html").is_file():
 

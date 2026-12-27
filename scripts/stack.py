@@ -181,6 +181,8 @@ def compose(env: dict[str, str], *args: str) -> None:
         "-f",
         "deploy/development.yaml",
         "--profile",
+        "recognition",
+        "--profile",
         "candidate",
         *args,
         env=env,

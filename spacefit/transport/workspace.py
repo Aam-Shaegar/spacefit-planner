@@ -50,18 +50,18 @@ def routes(s: Services) -> APIRouter:
     def verify(body: MagicToken, response: Response, request: Request) -> SessionInfo:
         token, info = s.accounts.verify(body.token)
         response.set_cookie(
-            "sf_session",
+            request.app.state.cookie,
             token,
             max_age=30 * 86400,
             httponly=True,
             secure=request.app.state.secure,
             samesite="lax",
         )
-        return info
+        return info.model_copy(update={"recognition_enabled": s.company.recognition})
 
     @router.post("/auth/factor", status_code=204)
     def factor(body: Factor, user: User, request: Request) -> None:
-        s.accounts.elevate(user, request.cookies["sf_session"], body.code)
+        s.accounts.elevate(user, request.cookies[request.app.state.cookie], body.code)
 
     @router.get("/workspace")
     def history(scope: Read) -> Workspace:

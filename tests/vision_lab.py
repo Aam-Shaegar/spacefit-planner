@@ -87,7 +87,7 @@ def serve_model(path: Path, prefix: str, target: str):
 
 
 @contextmanager
-def models(db, config):
+def models(db, config, *, recognition=True):
     if not config:
         yield
         return
@@ -99,8 +99,9 @@ def models(db, config):
         *(config["SPACEFIT_S3_" + key] for key in ("ENDPOINT", "BUCKET", "ACCESS", "SECRET"))
     )
     with ExitStack() as stack:
-        for directory, prefix in (("v1", "SPACEFIT_ML"), ("v2", "SPACEFIT_ML_CANDIDATE")):
-            stack.enter_context(serve_model(Path(".local/models") / directory, prefix, target))
+        if recognition:
+            for directory, prefix in (("v1", "SPACEFIT_ML"), ("v2", "SPACEFIT_ML_CANDIDATE")):
+                stack.enter_context(serve_model(Path(".local/models") / directory, prefix, target))
         try:
             yield
         finally:

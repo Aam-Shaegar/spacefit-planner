@@ -18,7 +18,7 @@ services:
       timeout: 3s
       retries: 20
   storage:
-    image: spacefit-storage:lab
+    image: ${SF_STORAGE_IMAGE:-spacefit-storage:lab}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

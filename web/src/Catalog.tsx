@@ -410,6 +410,7 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
       )}
       {editing && data && (
         <PlanImport
+          recognition={!!user.recognitionEnabled}
           workspace={{
             assets: data.drawings.filter((d) => d.typeId === editing.type.typeId).map((d) => d.asset),
           }}

@@ -22,9 +22,9 @@ x-application: &application
   SPACEFIT_S3_ENDPOINT: ${SF_BUCKET_URL:?}
   SPACEFIT_S3_BUCKET: ${SF_BUCKET:?}
   SPACEFIT_S3_REGION: ${SF_REGION:-us-east-1}
-  SPACEFIT_ML_URL: ${SF_ML_URL:?}
-  SPACEFIT_ML_VERSION: ${SF_ML_VERSION:?}
-  SPACEFIT_ML_SHA256: ${SF_ML_SHA256:?}
+  SPACEFIT_ML_URL: ${SF_ML_URL:-}
+  SPACEFIT_ML_VERSION: ${SF_ML_VERSION:-}
+  SPACEFIT_ML_SHA256: ${SF_ML_SHA256:-}
   SPACEFIT_ML_CANDIDATE_URL: ${SF_CANDIDATE_URL:-}
   SPACEFIT_ML_CANDIDATE_VERSION: ${SF_CANDIDATE_VERSION:-}
   SPACEFIT_ML_CANDIDATE_SHA256: ${SF_CANDIDATE_SHA256:-}
@@ -101,11 +101,12 @@ services:
         target: settings
   ml:
     <<: *model
-    image: ${SF_ML_IMAGE:?}
-    command: ["--weights","/model.npz","--sha256","${SF_ML_SHA256:?}","--host","0.0.0.0","--port","8081"]
+    profiles: [recognition]
+    image: ${SF_ML_IMAGE:-spacefit-ml:disabled}
+    command: ["--weights","/model.npz","--sha256","${SF_ML_SHA256:-}","--host","0.0.0.0","--port","8081"]
     volumes:
       - type: bind
-        source: ${SF_REGISTRY:?}/${SF_BASELINE:?}/weights.npz
+        source: ${SF_REGISTRY:-/disabled}/${SF_BASELINE:-baseline}/weights.npz
         target: /model.npz
         read_only: true
         bind:
@@ -115,11 +116,11 @@ services:
   candidate:
     <<: *model
     profiles: [candidate]
-    image: ${SF_CANDIDATE_IMAGE:-${SF_ML_IMAGE:?}}
+    image: ${SF_CANDIDATE_IMAGE:-${SF_ML_IMAGE:-spacefit-ml:disabled}}
     command: ["--weights","/model.npz","--sha256","${SF_CANDIDATE_SHA256:-}","--host","0.0.0.0","--port","8081"]
     volumes:
       - type: bind
-        source: ${SF_REGISTRY:?}/${SF_CANDIDATE:-candidate}/weights.npz
+        source: ${SF_REGISTRY:-/disabled}/${SF_CANDIDATE:-candidate}/weights.npz
         target: /model.npz
         read_only: true
         bind:
