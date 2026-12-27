@@ -1,7 +1,8 @@
+from psycopg.types.json import Jsonb
 from shapely import Polygon
 
 from spacefit.domain.model import FurnitureRevision, Layout, PlanRevision
-from spacefit.domain.search import Job, Scope, SearchQuery, Versions
+from spacefit.domain.search import Job, Scope, SearchBatch, SearchQuery, Versions
 from spacefit.domain.views import Progress, SearchCard, Snapshot
 from spacefit.repository.catalog import units
 from spacefit.repository.db import Connection, Database, access, audit, json_value, uid
@@ -127,12 +128,44 @@ class PgSearchRepository:
                 raise Missing("Набор не найден")
             return FurnitureRevision.model_validate(row["body"])
 
-    def set_total(self, job: Job, total: int) -> None:
+    def resume(self, job: Job) -> SearchBatch | None:
+        with self.db.transaction() as conn:
+            lock_lease(conn, job)
+            item = conn.execute(
+                """SELECT workset,cache_hits,elapsed_ms,first_verified IS NOT NULL AS verified,
+                ARRAY(SELECT l.plan_id FROM layouts l WHERE (l.org,l.project,l.search_id)=(s.org,s.project,s.id)) AS done
+                FROM searches s WHERE org=%s AND project=%s AND id=%s""",
+                (job.scope.org, job.scope.project, job.id),
+            ).fetchone()
+            if not item:
+                raise Missing("Поиск недоступен")
+            return SearchBatch.model_validate(item) if item["workset"] is not None else None
+
+    def prepare(self, job: Job, batch: SearchBatch) -> None:
         with self.db.transaction() as conn:
             lock_lease(conn, job)
             conn.execute(
-                "UPDATE searches SET total=%s WHERE org=%s AND project=%s AND id=%s",
-                (total, job.scope.org, job.scope.project, job.id),
+                "UPDATE searches SET total=%s,workset=%s WHERE org=%s AND project=%s AND id=%s",
+                (
+                    len(batch.workset),
+                    Jsonb(batch.workset),
+                    job.scope.org,
+                    job.scope.project,
+                    job.id,
+                ),
+            )
+
+    def pause(self, job: Job, elapsed_ms: int, hits: int) -> None:
+        with self.db.transaction() as conn:
+            lock_lease(conn, job)
+            conn.execute(
+                """UPDATE searches SET slices=slices+1,elapsed_ms=%s,cache_hits=%s WHERE org=%s AND project=%s AND id=%s""",
+                (elapsed_ms, hits, job.scope.org, job.scope.project, job.id),
+            )
+            conn.execute(
+                """UPDATE jobs SET state='pending',ready_at=clock_timestamp(),lease=NULL,attempt=attempt-1,error_code=NULL
+                WHERE id=%s""",
+                (job.id,),
             )
 
     def cached(self, scope: Scope, digest: str) -> Layout | None:

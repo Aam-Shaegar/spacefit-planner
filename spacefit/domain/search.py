@@ -33,6 +33,14 @@ class SearchQuery(Value):
     deep: bool = False
 
 
+class SearchBatch(Value):
+    workset: tuple[tuple[Identifier, tuple[Identifier, ...]], ...]
+    done: frozenset[Identifier] = frozenset()
+    verified: bool = False
+    elapsed_ms: int = 0
+    cache_hits: int = 0
+
+
 class Unit(Value):
     id: Identifier
     plan_revision: Identifier

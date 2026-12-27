@@ -47,7 +47,7 @@ class Worker:
         self.projects = PgProjects(db)
         self.report = Report(os.getenv("SPACEFIT_FONT"))
 
-    def perform(self, job: Job) -> dict:
+    def perform(self, job: Job) -> dict | None:
         if job.kind == "crm":
             return self.delivery.run(job)
         if job.kind == "search":
@@ -106,7 +106,8 @@ class Worker:
                 logging.error("job=%s kind=%s error=%s", job.id, job.kind, type(exc).__name__)
                 self.queue.fail(job, type(exc).__name__)
             else:
-                self.queue.complete(job, result)
+                if result is not None:
+                    self.queue.complete(job, result)
         except Conflict:
             logging.warning("lease_lost=%s", job.id)
         finally:

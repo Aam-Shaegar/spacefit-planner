@@ -13,7 +13,7 @@ function check(dir) {
       if (value.includes("/*")) throw new Error(file)
       continue
     }
-    if (!/\.[jt]sx?$/.test(file)) continue
+    if (!/\.(?:[jt]sx?|mjs)$/.test(file)) continue
     const source = ts.createSourceFile(file, value, ts.ScriptTarget.Latest, true)
     function visit(node) {
       const ranges = [
