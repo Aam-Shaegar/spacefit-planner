@@ -24,6 +24,7 @@ from spacefit.service.identity import authorize
 from spacefit.transport.billing import billing_routes
 from spacefit.transport.catalog import catalog_routes, stock_routes
 from spacefit.transport.context import Services, editable, project, session
+from spacefit.transport.contract import Failure, SpaceFitAPI
 from spacefit.transport.operations import operations_routes
 from spacefit.transport.vision import recognition_routes
 from spacefit.transport.visits import visit_routes
@@ -55,8 +56,15 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             closed.set()
             await task
 
-    app = FastAPI(
-        title="SpaceFit", version="1.6.0", docs_url=None, redoc_url=None, lifespan=lifespan
+    app = SpaceFitAPI(
+        responses={
+            "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
+        },
+        title="SpaceFit",
+        version="1.6.0",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
     )
     app.state.services = services
     app.state.origin = origin

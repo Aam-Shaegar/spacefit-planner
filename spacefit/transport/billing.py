@@ -20,6 +20,7 @@ from spacefit.domain.views import Started
 from spacefit.service.errors import Forbidden
 from spacefit.transport.catalog import Admin
 from spacefit.transport.context import Services, editable, read_bytes, session
+from spacefit.transport.contract import signed_body
 from spacefit.transport.visits import Key, Signature, Timestamp
 
 
@@ -59,7 +60,7 @@ def billing_routes(s: Services) -> APIRouter:
         s.accounts.throttle("resume/" + scope.actor, 15, 600)
         return payments.checkout(scope, payments.repo.find(scope, identifier))
 
-    @router.post("/hooks/payment/{org}/{channel}")
+    @router.post("/hooks/payment/{org}/{channel}", openapi_extra=signed_body(PaymentEvent))
     async def payment(
         request: Request,
         org: Identifier,

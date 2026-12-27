@@ -1,3 +1,4 @@
+import json
 import os
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -17,6 +18,7 @@ from spacefit.repository.management import PgManagement
 from spacefit.service.errors import BadInput, Forbidden, Missing, Unavailable
 from spacefit.service.vision import select_lane
 from spacefit.worker import Worker
+from tests.contracts import TARGET
 from training.corpus import Template, render
 from training.documents import pdf_bytes
 
@@ -45,7 +47,23 @@ def test_signed_content_contract(monkeypatch, local_server, vision_model, s3, sc
             digest = sha256(data).hexdigest()
             result = gateway.extract(scope, address, 0, digest=digest, crop=Crop())
             assert result.method == "vector" and len(result.openings) == 3
-            assert httpx.get(url + "/openapi.json").json()["paths"]["/ml/v1/extract"]
+            assert httpx.get(url + "/openapi.json").json() == json.loads(
+                (TARGET / "recognition.json").read_text()
+            )
+            base_request = {
+                "org": scope.org,
+                "project": scope.project,
+                "url": address,
+                "page": 0,
+                "digest": digest,
+            }
+            for auth in (None, "Basic invalid", "Bearer invalid"):
+                rejected = httpx.post(
+                    url + "/ml/v1/extract",
+                    json=base_request,
+                    headers={"Authorization": auth} if auth else {},
+                )
+                assert rejected.status_code == 401 and "X-Amz" not in rejected.text
             for other, location, expected in [
                 (scope, address, "0" * 64),
                 (scope, "https://example.invalid/a", digest),

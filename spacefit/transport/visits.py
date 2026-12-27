@@ -19,6 +19,7 @@ from spacefit.domain.visits import (
 )
 from spacefit.service.identity import privileged
 from spacefit.transport.context import Services, editable, read_bytes, session
+from spacefit.transport.contract import signed_body
 
 
 def sales(request: Request) -> Scope:
@@ -88,7 +89,7 @@ def visit_routes(s: Services) -> APIRouter:
     def retry(scope: Sales, identifier: Identifier) -> Started:
         return Started(id=leads.repo.retry(scope, identifier))
 
-    @router.post("/hooks/crm/{org}/{channel}")
+    @router.post("/hooks/crm/{org}/{channel}", openapi_extra=signed_body(Outcome))
     async def outcome(
         request: Request,
         org: Identifier,

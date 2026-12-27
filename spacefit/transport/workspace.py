@@ -31,6 +31,7 @@ from spacefit.transport.context import (
     read_bytes,
     session,
 )
+from spacefit.transport.contract import binary_response
 
 Read = Annotated[Scope, Depends(project)]
 Write = Annotated[Scope, Depends(editable)]
@@ -41,7 +42,7 @@ def routes(s: Services) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
     @router.post("/auth/email", status_code=202)
-    def email(body: LoginEmail, user: User) -> dict:
+    def email(body: LoginEmail, user: User) -> dict[str, bool]:
         s.accounts.request(user, body.email, body.keep_draft)
         return {"sent": True}
 
@@ -75,7 +76,7 @@ def routes(s: Services) -> APIRouter:
         return Started(id=s.projects.repo.delete(scope))
 
     @router.post("/invitations", status_code=202)
-    def invite(body: Invitation, user: User, scope: Write) -> dict:
+    def invite(body: Invitation, user: User, scope: Write) -> dict[str, bool]:
         s.accounts.throttle("invite/" + user.actor, 10, 3600)
         s.projects.invite(user, scope, body)
         return {"sent": True}
@@ -108,7 +109,11 @@ def routes(s: Services) -> APIRouter:
     def job(identifier: Identifier, scope: Annotated[Scope, Depends(document)]) -> JobInfo:
         return s.projects.repo.job(scope, identifier)
 
-    @router.get("/exports/{identifier}")
+    @router.get(
+        "/exports/{identifier}",
+        response_class=Response,
+        responses=binary_response("application/pdf"),
+    )
     def download(identifier: Identifier, scope: Read) -> Response:
         data = s.projects.download(scope, identifier)
         return Response(
@@ -122,10 +127,11 @@ def routes(s: Services) -> APIRouter:
         status_code=201,
         openapi_extra={
             "requestBody": {
+                "required": True,
                 "content": {
                     mime: {"schema": {"type": "string", "format": "binary"}}
                     for mime in ["application/pdf", "image/png", "image/jpeg"]
-                }
+                },
             }
         },
     )
@@ -135,7 +141,11 @@ def routes(s: Services) -> APIRouter:
         data = await read_bytes(request, MAX_FILE)
         return await run_in_threadpool(s.assets.ingest, scope, data)
 
-    @router.get("/assets/{identifier}/{page}")
+    @router.get(
+        "/assets/{identifier}/{page}",
+        response_class=Response,
+        responses=binary_response("image/png"),
+    )
     def preview(
         identifier: Identifier,
         page: int,

@@ -12,9 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 import cv2 as cv
 import httpx
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, SecretStr
 
 from recognition.input import decode
@@ -24,6 +25,16 @@ from spacefit.domain.search import Extraction
 from spacefit.domain.vision import Crop
 from spacefit.runtime import read_secrets
 from spacefit.service.errors import BadInput, Unavailable
+
+
+class ServiceIssue(Value):
+    detail: str
+
+
+class Availability(Value):
+    ready: bool
+    version: str
+    artifact: str | None
 
 
 class RequestFile(Value):
@@ -96,7 +107,18 @@ def make_app(weights: Weights, base: str, key: str, development: bool = False) -
         and parts.hostname in {"127.0.0.1", "localhost", "storage"}
     ):
         raise ValueError("Требуется защищённое хранилище")
-    service = FastAPI(title="SpaceFit Recognition", version="1.1", docs_url=None, redoc_url=None)
+    service = FastAPI(
+        title="SpaceFit Recognition",
+        version="1.1",
+        docs_url=None,
+        redoc_url=None,
+        responses={
+            "default": {
+                "model": ServiceIssue,
+                "description": "Ошибка доступа, размера или обработки",
+            }
+        },
+    )
     slots = BoundedSemaphore(2)
 
     @service.exception_handler(RequestValidationError)
@@ -104,14 +126,30 @@ def make_app(weights: Weights, base: str, key: str, development: bool = False) -
         return JSONResponse({"detail": "Проверьте параметры извлечения"}, status_code=422)
 
     @service.get("/health/ready")
-    def ready() -> dict:
-        return {"ready": True, "version": weights.version, "artifact": weights.artifact}
+    def ready() -> Availability:
+        return Availability(ready=True, version=weights.version, artifact=weights.artifact)
 
-    @service.post("/ml/v1/extract")
+    @service.post(
+        "/ml/v1/extract",
+        responses={
+            200: {
+                "headers": {
+                    "X-Model-Artifact": {"schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+                }
+            }
+        },
+    )
     def extract(
-        body: RequestFile, response: Response, authorization: Annotated[str, Header()] = ""
+        body: RequestFile,
+        response: Response,
+        authorization: Annotated[
+            HTTPAuthorizationCredentials | None,
+            Depends(HTTPBearer(scheme_name="Inference", auto_error=False)),
+        ],
     ) -> Extraction:
-        if not hmac.compare_digest(authorization.encode(), f"Bearer {key}".encode()):
+        if not authorization or not hmac.compare_digest(
+            authorization.credentials.encode(), key.encode()
+        ):
             raise HTTPException(401, "Отказано в доступе")
         if not slots.acquire(blocking=False):
             raise HTTPException(429, "Все обработчики заняты")

@@ -28,6 +28,7 @@ from spacefit.service.drawings import MAX_ZIP
 from spacefit.service.errors import Unavailable
 from spacefit.service.identity import privileged
 from spacefit.transport.context import Services, catalog_scope, read_bytes, session
+from spacefit.transport.contract import binary_response
 
 
 def administration(request: Request) -> Scope:
@@ -69,7 +70,8 @@ def catalog_routes(s: Services) -> APIRouter:
         status_code=202,
         openapi_extra={
             "requestBody": {
-                "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}
+                "required": True,
+                "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
             }
         },
     )
@@ -125,7 +127,11 @@ def catalog_routes(s: Services) -> APIRouter:
     def example(project: Identifier, plan_id: Identifier, scope: Check) -> Example:
         return catalog.repo.example(scope, project, plan_id)
 
-    @router.get("/annotations/{project}/{plan_id}/page")
+    @router.get(
+        "/annotations/{project}/{plan_id}/page",
+        response_class=Response,
+        responses=binary_response("image/png"),
+    )
     def page(project: Identifier, plan_id: Identifier, scope: Check) -> Response:
         if not s.assets:
             raise Unavailable("Не подключено хранилище")

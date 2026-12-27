@@ -1,0 +1,527 @@
+{
+  "components": {
+    "schemas": {
+      "Availability": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ready",
+          "version",
+          "artifact"
+        ],
+        "title": "Availability",
+        "type": "object"
+      },
+      "Crop": {
+        "additionalProperties": false,
+        "properties": {
+          "bottom": {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Bottom",
+            "type": "number"
+          },
+          "left": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Left",
+            "type": "number"
+          },
+          "right": {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Right",
+            "type": "number"
+          },
+          "rotation": {
+            "default": 0,
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Rotation",
+            "type": "integer"
+          },
+          "top": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Top",
+            "type": "number"
+          }
+        },
+        "title": "Crop",
+        "type": "object"
+      },
+      "Extraction": {
+        "additionalProperties": false,
+        "properties": {
+          "heightPx": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Heightpx",
+            "type": "integer"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            },
+            "maxItems": 128,
+            "title": "Labels",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PixelLine"
+            },
+            "maxItems": 512,
+            "title": "Lines",
+            "type": "array"
+          },
+          "method": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Method",
+            "type": "string"
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/PixelLine"
+            },
+            "maxItems": 128,
+            "title": "Openings",
+            "type": "array"
+          },
+          "perspective": {
+            "default": false,
+            "title": "Perspective",
+            "type": "boolean"
+          },
+          "rooms": {
+            "default": [],
+            "items": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "maxItems": 32,
+            "title": "Rooms",
+            "type": "array"
+          },
+          "transitions": {
+            "default": [],
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 128,
+            "title": "Transitions",
+            "type": "array"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Warnings",
+            "type": "array"
+          },
+          "widthPx": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Widthpx",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "widthPx",
+          "heightPx",
+          "lines",
+          "openings",
+          "labels",
+          "version",
+          "method"
+        ],
+        "title": "Extraction",
+        "type": "object"
+      },
+      "Label": {
+        "additionalProperties": false,
+        "properties": {
+          "center": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Center",
+            "type": "array"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "lineIds": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Lineids",
+            "type": "array"
+          },
+          "text": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mm",
+                  "cm",
+                  "m"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "center",
+          "lineIds",
+          "confidence"
+        ],
+        "title": "Label",
+        "type": "object"
+      },
+      "PixelLine": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "end": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "End",
+            "type": "array"
+          },
+          "hinge": {
+            "anyOf": [
+              {
+                "enum": [
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hinge"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "unknown",
+            "enum": [
+              "wall",
+              "dimension",
+              "door",
+              "window",
+              "unknown"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "start": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Start",
+            "type": "array"
+          },
+          "wallId": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wallid"
+          }
+        },
+        "required": [
+          "id",
+          "start",
+          "end",
+          "confidence"
+        ],
+        "title": "PixelLine",
+        "type": "object"
+      },
+      "RequestFile": {
+        "additionalProperties": false,
+        "properties": {
+          "crop": {
+            "$ref": "#/components/schemas/Crop",
+            "default": {
+              "bottom": 1.0,
+              "left": 0.0,
+              "right": 1.0,
+              "rotation": 0,
+              "top": 0.0
+            }
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "org": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Org",
+            "type": "string"
+          },
+          "page": {
+            "exclusiveMaximum": 80.0,
+            "minimum": 0.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "project": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Project",
+            "type": "string"
+          },
+          "url": {
+            "format": "password",
+            "maxLength": 8192,
+            "title": "Url",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "org",
+          "project",
+          "url",
+          "digest",
+          "page"
+        ],
+        "title": "RequestFile",
+        "type": "object"
+      },
+      "ServiceIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ServiceIssue",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "Inference": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "SpaceFit Recognition",
+    "version": "1.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health/ready": {
+      "get": {
+        "operationId": "ready_health_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Availability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceIssue"
+                }
+              }
+            },
+            "description": "Ошибка доступа, размера или обработки"
+          }
+        },
+        "summary": "Ready"
+      }
+    },
+    "/ml/v1/extract": {
+      "post": {
+        "operationId": "extract_ml_v1_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extraction"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Model-Artifact": {
+                "schema": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceIssue"
+                }
+              }
+            },
+            "description": "Ошибка доступа, размера или обработки"
+          }
+        },
+        "security": [
+          {
+            "Inference": []
+          }
+        ],
+        "summary": "Extract"
+      }
+    }
+  }
+}

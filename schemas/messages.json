@@ -1,0 +1,612 @@
+{
+  "$defs": {
+    "Appointment": {
+      "additionalProperties": false,
+      "properties": {
+        "appointmentId": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Appointmentid"
+        },
+        "channel": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Channel",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "requested",
+            "confirm_stock",
+            "confirmed",
+            "visited",
+            "missed",
+            "cancelled"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "withdrawn": {
+          "title": "Withdrawn",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "channel",
+        "revision",
+        "stage",
+        "appointmentId",
+        "withdrawn"
+      ],
+      "title": "Appointment",
+      "type": "object"
+    },
+    "Checkout": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000000000,
+          "title": "Amount",
+          "type": "integer"
+        },
+        "currency": {
+          "const": "RUB",
+          "title": "Currency",
+          "type": "string"
+        },
+        "orderId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Orderid",
+          "type": "string"
+        },
+        "quantity": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "returnUrl": {
+          "title": "Returnurl",
+          "type": "string"
+        },
+        "sku": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Sku",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sku",
+        "quantity",
+        "amount",
+        "currency",
+        "orderId",
+        "returnUrl"
+      ],
+      "title": "Checkout",
+      "type": "object"
+    },
+    "CrmMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "appointmentAt": {
+          "format": "date-time",
+          "title": "Appointmentat",
+          "type": "string"
+        },
+        "complaint": {
+          "title": "Complaint",
+          "type": "boolean"
+        },
+        "consentAt": {
+          "format": "date-time",
+          "title": "Consentat",
+          "type": "string"
+        },
+        "consentVersion": {
+          "const": 1,
+          "title": "Consentversion",
+          "type": "integer"
+        },
+        "email": {
+          "format": "email",
+          "title": "Email",
+          "type": "string"
+        },
+        "eventId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Eventid",
+          "type": "string"
+        },
+        "expiresAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expiresat"
+        },
+        "layoutId": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Layoutid"
+        },
+        "layoutUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layouturl"
+        },
+        "leadId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Leadid",
+          "type": "string"
+        },
+        "minutes": {
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "occurredAt": {
+          "format": "date-time",
+          "title": "Occurredat",
+          "type": "string"
+        },
+        "planId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Planid",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "requested",
+            "confirm_stock",
+            "confirmed",
+            "visited",
+            "missed",
+            "cancelled"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "unitId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Unitid",
+          "type": "string"
+        },
+        "verifiedAt": {
+          "format": "date-time",
+          "title": "Verifiedat",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "eventId",
+        "leadId",
+        "revision",
+        "occurredAt",
+        "unitId",
+        "planId",
+        "layoutId",
+        "appointmentAt",
+        "email",
+        "verifiedAt",
+        "consentVersion",
+        "consentAt",
+        "stage",
+        "minutes",
+        "complaint"
+      ],
+      "title": "CrmMessage",
+      "type": "object"
+    },
+    "Outcome": {
+      "additionalProperties": false,
+      "properties": {
+        "appointmentId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Appointmentid",
+          "type": "string"
+        },
+        "complaint": {
+          "default": false,
+          "title": "Complaint",
+          "type": "boolean"
+        },
+        "eventId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Eventid",
+          "type": "string"
+        },
+        "expected": {
+          "minimum": 1,
+          "title": "Expected",
+          "type": "integer"
+        },
+        "leadId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Leadid",
+          "type": "string"
+        },
+        "minutes": {
+          "maximum": 1440,
+          "minimum": 0,
+          "title": "Minutes",
+          "type": "integer"
+        },
+        "occurredAt": {
+          "format": "date-time",
+          "title": "Occurredat",
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "requested",
+            "confirm_stock",
+            "confirmed",
+            "visited",
+            "missed",
+            "cancelled"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "stockConfirmed": {
+          "default": false,
+          "title": "Stockconfirmed",
+          "type": "boolean"
+        },
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected",
+        "stage",
+        "minutes",
+        "version",
+        "eventId",
+        "leadId",
+        "appointmentId",
+        "occurredAt"
+      ],
+      "title": "Outcome",
+      "type": "object"
+    },
+    "PaymentEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000000000,
+          "title": "Amount",
+          "type": "integer"
+        },
+        "currency": {
+          "const": "RUB",
+          "title": "Currency",
+          "type": "string"
+        },
+        "eventId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Eventid",
+          "type": "string"
+        },
+        "occurredAt": {
+          "format": "date-time",
+          "title": "Occurredat",
+          "type": "string"
+        },
+        "orderId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Orderid",
+          "type": "string"
+        },
+        "providerId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Providerid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "paid",
+            "cancelled",
+            "refunded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "eventId",
+        "orderId",
+        "providerId",
+        "amount",
+        "currency",
+        "status",
+        "occurredAt"
+      ],
+      "title": "PaymentEvent",
+      "type": "object"
+    },
+    "PaymentLink": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000000000,
+          "title": "Amount",
+          "type": "integer"
+        },
+        "checkoutUrl": {
+          "maxLength": 2048,
+          "title": "Checkouturl",
+          "type": "string"
+        },
+        "currency": {
+          "const": "RUB",
+          "title": "Currency",
+          "type": "string"
+        },
+        "orderId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Orderid",
+          "type": "string"
+        },
+        "providerId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Providerid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId",
+        "providerId",
+        "amount",
+        "currency",
+        "checkoutUrl"
+      ],
+      "title": "PaymentLink",
+      "type": "object"
+    },
+    "PurchaseState": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "exclusiveMinimum": 0,
+          "maximum": 10000000000,
+          "title": "Amount",
+          "type": "integer"
+        },
+        "channel": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Channel",
+          "type": "string"
+        },
+        "currency": {
+          "const": "RUB",
+          "title": "Currency",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "providerId": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Providerid"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "paid",
+            "cancelled",
+            "refunded"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "channel",
+        "providerId",
+        "amount",
+        "currency",
+        "status"
+      ],
+      "title": "PurchaseState",
+      "type": "object"
+    },
+    "Receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "appointmentId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Appointmentid",
+          "type": "string"
+        },
+        "eventId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Eventid",
+          "type": "string"
+        },
+        "leadId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Leadid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "eventId",
+        "leadId",
+        "appointmentId"
+      ],
+      "title": "Receipt",
+      "type": "object"
+    },
+    "Register": {
+      "additionalProperties": false,
+      "properties": {
+        "appointments": {
+          "items": {
+            "$ref": "#/$defs/Appointment"
+          },
+          "title": "Appointments",
+          "type": "array"
+        },
+        "orders": {
+          "items": {
+            "$ref": "#/$defs/PurchaseState"
+          },
+          "title": "Orders",
+          "type": "array"
+        },
+        "org": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Org",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "org",
+        "appointments",
+        "orders"
+      ],
+      "title": "Register",
+      "type": "object"
+    },
+    "Withdrawal": {
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Eventid",
+          "type": "string"
+        },
+        "leadId": {
+          "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+          "title": "Leadid",
+          "type": "string"
+        },
+        "occurredAt": {
+          "format": "date-time",
+          "title": "Occurredat",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "requested",
+            "confirm_stock",
+            "confirmed",
+            "visited",
+            "missed",
+            "cancelled"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "version": {
+          "const": 1,
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "withdrawn": {
+          "const": true,
+          "default": true,
+          "title": "Withdrawn",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "eventId",
+        "leadId",
+        "revision",
+        "occurredAt",
+        "stage"
+      ],
+      "title": "Withdrawal",
+      "type": "object"
+    }
+  },
+  "title": "SpaceFit v1"
+}

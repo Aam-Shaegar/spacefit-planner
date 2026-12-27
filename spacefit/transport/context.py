@@ -19,6 +19,22 @@ from spacefit.service.vision import VisionService
 from spacefit.service.visits import LeadService
 from spacefit.service.widget import Widgets
 
+WIDGET_ROUTES = frozenset(
+    {
+        "identity",
+        "workspace",
+        "searches",
+        "layouts",
+        "furniture",
+        "choices",
+        "contacts",
+        "leads",
+        "exports",
+        "jobs",
+        "widget",
+    }
+)
+
 
 @dataclass(frozen=True)
 class Services:
@@ -47,19 +63,7 @@ def session(request: Request) -> SessionInfo:
         raise Unauthenticated("Неверная область сессии")
     if widget:
         route = request.url.path.removeprefix("/api/v1/").split("/")[0]
-        if route not in {
-            "identity",
-            "workspace",
-            "searches",
-            "layouts",
-            "furniture",
-            "choices",
-            "contacts",
-            "leads",
-            "exports",
-            "jobs",
-            "widget",
-        }:
+        if route not in WIDGET_ROUTES:
             raise Forbidden("Откройте полную версию сайта")
         if info.variant == "standard" and route in {
             "searches",
