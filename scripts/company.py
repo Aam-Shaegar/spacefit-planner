@@ -196,6 +196,9 @@ def main() -> None:
     init.add_argument("org")
     init.add_argument("--name", required=True)
     init.add_argument("--port", type=int, default=53880)
+    init.add_argument(
+        "--ca-file", type=Path, help="Открытые сертификаты внутренних удостоверяющих центров в PEM"
+    )
     init.add_argument("--subnet", help="Свободная подсеть контейнеров IPv4 от /24 до /28")
     kind = init.add_mutually_exclusive_group(required=True)
     kind.add_argument("--demo", action="store_true")
@@ -252,6 +255,7 @@ def main() -> None:
                 mode=mode,
                 customer=customer,
                 subnet=args.subnet,
+                ca_file=args.ca_file,
             )
             print("Создан закрытый профиль", profile.org, profile.mode)
             return

@@ -1,0 +1,15 @@
+x-authority: &authority
+  environment:
+    SSL_CERT_FILE: /run/secrets/authority
+    AWS_CA_BUNDLE: /run/secrets/authority
+  secrets:
+    - authority
+services:
+  api: *authority
+  worker: *authority
+  migrate: *authority
+  grants: *authority
+  manage: *authority
+secrets:
+  authority:
+    file: ${SF_SECRETS:?}/authority.pem

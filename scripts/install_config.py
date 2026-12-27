@@ -2,13 +2,17 @@ import json
 import os
 import re
 import tempfile
+from datetime import UTC, datetime
+from hashlib import sha256
 from ipaddress import IPv4Network
 from pathlib import Path
 from secrets import token_hex, token_urlsafe
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
+from cryptography import x509
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import serialization
 from psycopg.conninfo import make_conninfo
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, TypeAdapter, model_validator
 
@@ -70,9 +74,12 @@ class Postgres(Strict):
             raise ValueError("Разделите учётные записи базы данных")
         return self
 
-    def connection(self, owner: bool, *, development: bool) -> dict[str, str]:
+    def connection(
+        self, owner: bool, *, development: bool, authority: bool = False
+    ) -> dict[str, str]:
         password = self.owner_password if owner else self.runtime_password
-        options = {} if development else {"sslmode": "verify-full", "sslrootcert": "system"}
+        root = "/run/secrets/authority" if authority else "system"
+        options = {} if development else {"sslmode": "verify-full", "sslrootcert": root}
         return {
             "SPACEFIT_DATABASE_URL": make_conninfo(
                 host=self.host,
@@ -135,6 +142,7 @@ class Customer(Strict):
 
 class Installation(Strict):
     format: Literal[1] = 1
+    authority: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     subnet: str | None = None
     org: CompanyId
     project: Annotated[str, Field(pattern=r"^spacefit_[0-9a-f]{16}$")]
@@ -177,6 +185,7 @@ class Installation(Strict):
         if self.mode == "development":
             if (
                 self.origin != f"http://127.0.0.1:{self.port}"
+                or self.authority
                 or self.smtp_host
                 or self.smtp_user
                 or self.smtp_from
@@ -227,6 +236,30 @@ def write_private(path: Path, value: dict | str, *, mount: bool = False) -> None
         path.chmod(0o444)
 
 
+def certificate_bundle(path: Path) -> str:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 1048576:
+        raise ValueError("Укажите файл открытых сертификатов в формате PEM до 1 МиБ")
+    try:
+        source = path.read_bytes()
+        certificates = x509.load_pem_x509_certificates(source)
+        now = datetime.now(UTC)
+        if not certificates or len(certificates) > 256:
+            raise ValueError
+        for cert in certificates:
+            if not cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca:
+                raise ValueError
+            if not cert.not_valid_before_utc <= now < cert.not_valid_after_utc:
+                raise ValueError
+        normal = b"".join(cert.public_bytes(serialization.Encoding.PEM) for cert in certificates)
+        if normal.split() != source.split():
+            raise ValueError
+        return normal.decode("ascii")
+    except (ValueError, x509.ExtensionNotFound, x509.DuplicateExtension):
+        raise ValueError(
+            "Нужны только действующие открытые сертификаты удостоверяющих центров в PEM"
+        ) from None
+
+
 def read_customer(path: Path) -> Customer:
     try:
         return Customer.model_validate_json(private_bytes(path))
@@ -250,6 +283,15 @@ def read_profile(home: Path, org: str) -> Installation:
             or item.stat().st_mode & 0o222
         ):
             raise ValueError("Проверьте права на подключаемые секреты")
+    certificate = directory / "access" / "authority.pem"
+    if profile.authority:
+        if (
+            not certificate.is_file()
+            or sha256(certificate.read_bytes()).hexdigest() != profile.authority
+        ):
+            raise ValueError("Проверьте контрольную сумму сертификатов подключения")
+    elif certificate.exists():
+        raise ValueError("В профиле не заявлены сертификаты подключения")
     return profile
 
 
@@ -285,9 +327,13 @@ def create(
     mode: Mode = "development",
     customer: Customer | None = None,
     subnet: str | None = None,
+    ca_file: Path | None = None,
 ) -> Installation:
     if (mode == "development") != (customer is None):
         raise ValueError("Для рабочей установки и стенда нужны отдельные параметры")
+    if ca_file is not None and not customer:
+        raise ValueError("Сертификаты подключений нужны только для внешних служб")
+    bundle = certificate_bundle(ca_file) if ca_file is not None else ""
     db, store = inputs(customer)
     profile = Installation(
         org=org,
@@ -310,6 +356,7 @@ def create(
         trusted_proxies=customer.trusted_proxies if customer else (),
         workers=customer.workers if customer else 2,
         subnet=subnet,
+        authority=sha256(bundle.encode("ascii")).hexdigest() if bundle else None,
     )
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     secure_directory(home)
@@ -330,8 +377,8 @@ def create(
             raise ValueError("Порт или адрес уже выделен другой организации")
         if customer and (known.bucket_url, known.bucket) == (store.endpoint, store.bucket):
             raise ValueError("Выделите отдельный бакет")
-    owner = db.connection(True, development=not customer)
-    app = db.connection(False, development=not customer)
+    owner = db.connection(True, development=not customer, authority=bool(bundle))
+    app = db.connection(False, development=not customer, authority=bool(bundle))
     shared = {"SPACEFIT_CONTACT_KEY": token_urlsafe(40)}
     api = {
         **app,
@@ -347,6 +394,8 @@ def create(
         "owner.json": owner,
         "grants.json": grants,
     }
+    if bundle:
+        files["authority.pem"] = bundle
     if customer:
         api["SPACEFIT_SMTP_PASSWORD"] = customer.email.password.get_secret_value()
     else:

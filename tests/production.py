@@ -1,0 +1,200 @@
+import argparse
+import importlib.util
+import json
+import re
+import shutil
+from ipaddress import IPv4Network
+from pathlib import Path
+from secrets import token_urlsafe
+from tempfile import TemporaryDirectory
+
+from scripts.company import credentials, deploy, verify
+from scripts.company_stack import ROOT, Stack, build, images, revision
+from scripts.install_config import Customer, create, read_profile, write_private
+from scripts.local import free_port
+from tests.certificates import certificate_pair
+from tests.test_installer import customer
+
+
+class Rehearsal(Stack):
+    def compose_files(self) -> list[str]:
+        files = [*super().compose_files(), "-f", "tests/production.yaml"]
+        extra = self.root.parent.parent / "entrance.json"
+        if extra.exists():
+            files.extend(["-f", str(extra)])
+        return files
+
+    def parameters(self) -> dict[str, str]:
+        original = (ROOT / "deploy/development.yaml").read_text()
+        pg = re.search(r"image: (postgres:[^\s]+@sha256:[a-f0-9]{64})", original)
+        assert pg
+        return {
+            **super().parameters(),
+            "SF_TEST_FIXTURES": str(self.root.parent.parent / "fixture"),
+            "SF_TEST_POSTGRES": pg[1],
+            "SF_TEST_STORAGE": images(self.version, True)["storage"],
+        }
+
+
+def server_files(root: Path, raw: dict) -> None:
+    for folder, names in (
+        ("database", ("db.example.org",)),
+        ("objects", ("objects.example.org",)),
+        ("office", ("plans.example.org", "mail.example.org")),
+    ):
+        target = root / folder
+        target.mkdir(mode=0o755)
+        target.chmod(0o755)
+        ca, server, key = certificate_pair(names)
+        with (root / "authorities.pem").open("ab") as bundle:
+            bundle.write(ca)
+        write_private(target / "service.crt", server.decode(), mount=True)
+        write_private(target / "service.key", key.decode(), mount=True)
+        if folder == "office":
+            write_private(target / "authority.pem", ca.decode(), mount=True)
+    write_private(root / "database/admin", token_urlsafe(34), mount=True)
+    store = raw["storage"]
+    keys = ",".join(
+        '"' + store[prefix + "access"] + "," + store[prefix + "secret"] + '"'
+        for prefix in ("", "worker_")
+    )
+    write_private(root / "objects/storage", keys, mount=True)
+    write_private(root / "office/smtp", raw["email"]["password"], mount=True)
+    shutil.copyfile(ROOT / "tests/private_services.py", root / "office/private_services.py")
+    (root / "office/private_services.py").chmod(0o444)
+    for dependency in ("aiosmtpd", "attr", "attrs", "public"):
+        spec = importlib.util.find_spec(dependency)
+        assert spec and spec.origin
+        shutil.copytree(
+            Path(spec.origin).parent,
+            root / "office/packages" / dependency,
+            ignore=shutil.ignore_patterns("tests", "__pycache__"),
+        )
+    for path in (root / "office/packages").rglob("*"):
+        path.chmod(0o755 if path.is_dir() else 0o444)
+    (root / "office/packages").chmod(0o755)
+
+
+def provision_database(stack: Rehearsal, raw: dict) -> None:
+    db = raw["database"]
+    commands = [
+        "CREATE ROLE manager LOGIN PASSWORD '" + db["owner_password"] + "'",
+        "CREATE ROLE catalog_api LOGIN PASSWORD '" + db["runtime_password"] + "'",
+        "CREATE ROLE catalog_reports LOGIN PASSWORD '" + token_urlsafe(32) + "'",
+        "CREATE DATABASE catalog OWNER manager",
+    ]
+    stack.compose(
+        "exec",
+        "-T",
+        "database",
+        "psql",
+        "-X",
+        "-q",
+        "-U",
+        "postgres",
+        "-d",
+        "postgres",
+        "-v",
+        "ON_ERROR_STOP=1",
+        data=";\n".join(commands) + ";\n",
+        capture=True,
+    )
+
+
+def check(stack: Rehearsal, raw: dict) -> dict:
+    stack.compose("up", "--wait", "-d", "--wait-timeout", "120", "database", "objects", "office")
+    provision_database(stack, raw)
+    report = deploy(stack)
+    assert report["mode"] == "production" and report["api"]["smtp"]
+    assert report["api"]["storage"] and report["worker"]["storage"]
+    assert report["pending"] and not report["activated"]
+    assert "preview" not in report["api"]
+    pg = stack.compose(
+        "exec",
+        "-T",
+        "database",
+        "psql",
+        "-X",
+        "-At",
+        "-U",
+        "postgres",
+        "-d",
+        "catalog",
+        "-c",
+        "SELECT count(*)>0 AND bool_and(ssl) FROM pg_stat_ssl JOIN pg_stat_activity USING(pid) WHERE usename='catalog_api'",
+        capture=True,
+    )
+    assert pg == "t"
+    result = stack.compose(
+        "exec",
+        "-T",
+        "office",
+        "python",
+        "/fixture/private_services.py",
+        "check",
+        data=json.dumps(credentials(stack)),
+        capture=True,
+    )
+    browser = json.loads(result)
+    assert all(browser.values())
+    live = verify(stack)
+    assert live["activated"] and not live["pending"] and not (stack.root / "first.json").exists()
+    again = deploy(stack)
+    assert again["activated"] and not again["migrations"]
+    return {
+        "databaseTLS": True,
+        "objectStorageTLS": True,
+        "separateStorageCredentials": True,
+        "smtpProbe": True,
+        "idempotentUpdate": True,
+        "migrations": len(report["migrations"]),
+        **browser,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--subnet")
+    args = parser.parse_args()
+    version = revision()
+    build(version, True)
+    base = ROOT / ".local"
+    base.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="production-test-", dir=base) as directory:
+        root = Path(directory)
+        fixture = root / "fixture"
+        fixture.mkdir(mode=0o700)
+        raw = customer()
+        raw["origin"] = "https://plans.example.org:8443"
+        raw["storage"]["endpoint"] = "https://objects.example.org:9000"
+        raw["email"].update(port=2525, username="staff")
+        server_files(fixture, raw)
+        home = root / "profiles"
+        subnet = None
+        if args.subnet:
+            networks = list(IPv4Network(args.subnet).subnets(prefixlen_diff=1))
+            subnet = str(networks[0])
+            write_private(
+                root / "entrance.json",
+                {"networks": {"entrance": {"ipam": {"config": [{"subnet": str(networks[1])}]}}}},
+            )
+        create(
+            home,
+            "river",
+            "Подбор у реки",
+            free_port(),
+            mode="production",
+            customer=Customer.model_validate(raw),
+            ca_file=fixture / "authorities.pem",
+            subnet=subnet,
+        )
+        profile = read_profile(home, "river")
+        stack = Rehearsal(profile, home / profile.org, version)
+        try:
+            print(json.dumps(check(stack, raw), ensure_ascii=False), flush=True)
+        finally:
+            stack.compose("down", "--volumes", "--timeout", "6")
+
+
+if __name__ == "__main__":
+    main()

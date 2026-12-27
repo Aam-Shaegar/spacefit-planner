@@ -1,0 +1,80 @@
+networks:
+  default:
+    internal: true
+  entrance: {}
+services:
+  api:
+    networks: [default, entrance]
+  database:
+    image: ${SF_TEST_POSTGRES:?}
+    networks:
+      default:
+        aliases: [db.example.org]
+    environment:
+      POSTGRES_PASSWORD_FILE: /fixture/admin
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - type: bind
+        source: ${SF_TEST_FIXTURES:?}/database
+        target: /fixture
+        read_only: true
+    tmpfs:
+      - /var/lib/postgresql:rw,nosuid,nodev,size=512m
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        cp /fixture/service.key /tmp/service.key
+        chown postgres:postgres /tmp/service.key
+        chmod 600 /tmp/service.key
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/fixture/service.crt -c ssl_key_file=/tmp/service.key
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  objects:
+    image: ${SF_TEST_STORAGE:?}
+    networks:
+      default:
+        aliases: [objects.example.org]
+    read_only: true
+    cap_drop: [ALL]
+    volumes:
+      - type: bind
+        source: ${SF_TEST_FIXTURES:?}/objects
+        target: /fixture
+        read_only: true
+    tmpfs:
+      - /data:rw,nosuid,nodev,size=64m,mode=1777
+      - /tmp:rw,nosuid,nodev,size=8m,mode=1777
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /data/catalog-files
+        export RCLONE_AUTH_KEY=$$(cat /fixture/storage)
+        exec rclone serve s3 /data --addr :9000 --config /dev/null --cert /fixture/service.crt --key /fixture/service.key --log-level ERROR
+  office:
+    image: ${SF_API_IMAGE:?}
+    networks:
+      default:
+        aliases: [mail.example.org, plans.example.org]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=16m,mode=1777
+    environment:
+      SPACEFIT_ISOLATED: "yes"
+      PYTHONPATH: /fixture/packages
+    volumes:
+      - type: bind
+        source: ${SF_TEST_FIXTURES:?}/office
+        target: /fixture
+        read_only: true
+    entrypoint: ["python", "/fixture/private_services.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8443),2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 15

@@ -119,6 +119,7 @@ jobs:
       - run: uv run --no-sync python -m scripts.stack start
       - run: uv run --no-sync python -m scripts.stack up
       - run: uv run --no-sync python -m tests.company_delivery
+      - run: uv run --no-sync python -m tests.production
       - run: docker image save -o /tmp/spacefit.tar spacefit-api:lab spacefit-ml:lab spacefit-train:lab spacefit-web:lab
       - run: uv run --no-sync python -m scripts.images /tmp/spacefit.tar
       - run: uv run --no-sync python -m scripts.stack down

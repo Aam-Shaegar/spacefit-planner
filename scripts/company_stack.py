@@ -133,19 +133,24 @@ class Stack:
             "SF_SUBNET": profile.subnet or "",
         }
 
-    def compose(self, *args: str, capture: bool = False, data: str | None = None) -> str:
+    def compose_files(self) -> list[str]:
         files = ["-f", "deploy/compose.yaml"]
         if self.app.subnet:
             files.extend(["-f", "deploy/subnet.yaml"])
+        if self.app.authority:
+            files.extend(["-f", "deploy/authority.yaml"])
         if self.local:
             files.extend(["-f", "deploy/development.yaml", "-f", "deploy/preview.yaml"])
+        return files
+
+    def compose(self, *args: str, capture: bool = False, data: str | None = None) -> str:
         return execute(
             "compose",
             "--project-name",
             self.app.project,
             "--env-file",
             os.devnull,
-            *files,
+            *self.compose_files(),
             *args,
             capture=capture,
             data=data,
