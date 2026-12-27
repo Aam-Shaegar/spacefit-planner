@@ -4,26 +4,38 @@ import re
 import socket
 import sys
 import time
+from hashlib import sha256
 from secrets import token_urlsafe
 from threading import Event, Thread
 
+import httpx
 import pyotp
 import uvicorn
 
 from spacefit.bootstrap import application
 from spacefit.config import Settings
+from spacefit.domain.assets import Asset
+from spacefit.domain.search import Scope
+from spacefit.example import room_plan
 from spacefit.repository.accounts import PgAccounts
+from spacefit.repository.assets import PgAssets
 from spacefit.repository.db import Database, migrate
 from spacefit.repository.identity import PgIdentity
+from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.seed import seed
 from spacefit.repository.staff import grant
 from spacefit.worker import Worker
-from tests.partner import CrmStand, mailbox_server
+from tests.checkout import CheckoutStand
+from tests.partner import CrmStand, hook, mailbox_server
 from tests.partner import serve as partner_service
 from tests.support import isolated
+from training.corpus import Template, render
+from training.documents import pdf_bytes
 
 
-def serve(db: Database, sock: socket.socket, settings: Settings, mail) -> None:
+def serve(
+    db: Database, sock: socket.socket, settings: Settings, mail, checkout: CheckoutStand
+) -> None:
     seed(db, 1)
     account = PgAccounts(db)
     email = "catalogue@example.com"
@@ -57,6 +69,31 @@ def serve(db: Database, sock: socket.socket, settings: Settings, mail) -> None:
         account.issue(guest, link, email)
         print(json.dumps({"origin": settings.origin, "link": link}), flush=True)
         for command in sys.stdin:
+            if command.strip() == "paid":
+                identifier = next(iter(checkout.received))
+                response = checkout.event(identifier)
+                with httpx.Client(base_url=settings.origin, trust_env=False) as client:
+                    for _ in range(2):
+                        hook(
+                            client, "/api/v1/hooks/payment/north/store", checkout.signing, response
+                        ).raise_for_status()
+                print("paid", flush=True)
+            if command.strip() == "plan":
+                scope = Scope(org="north", project=guest.projects[0].id, actor=actor)
+                pdf = pdf_bytes(render(Template(450, 340, 50, False, 1), "pdf", 0, 91))
+                PgAssets(db).register(
+                    scope,
+                    Asset(
+                        id="drawing",
+                        size=len(pdf),
+                        sha256=sha256(pdf).hexdigest(),
+                        mime="application/pdf",
+                        pages=((500, 400),),
+                    ),
+                )
+                plan = room_plan(revision="personal").model_copy(update={"title": "Комната из PDF"})
+                PgPlanRepository(db).append(scope, plan, None, asset_id="drawing", page=0)
+                print("plan", flush=True)
             if command.strip() == "contact":
                 print(re.search(r"Код ([0-9]{6})", mail.messages[-1])[1], flush=True)
             if command.strip() == "code":
@@ -82,15 +119,21 @@ def main() -> None:
         db = Database(dsn)
         try:
             partner = CrmStand()
-            with partner_service(partner) as address, mailbox_server() as (mail, port):
+            checkout = CheckoutStand()
+            with (
+                partner_service(partner) as address,
+                mailbox_server() as (mail, port),
+                partner_service(checkout) as provider,
+            ):
                 os.environ.update(
                     SPACEFIT_CRM_PROFILES=partner.profile(address),
+                    SPACEFIT_PAYMENT_PROFILES=checkout.profile(provider),
                     SPACEFIT_CONTACT_KEY=token_urlsafe(34),
                     SPACEFIT_SMTP_HOST="127.0.0.1",
                     SPACEFIT_SMTP_PORT=str(port),
                     SPACEFIT_SMTP_TLS="0",
                 )
-                serve(db, sock, settings, mail)
+                serve(db, sock, settings, mail, checkout)
         finally:
             db.close()
 

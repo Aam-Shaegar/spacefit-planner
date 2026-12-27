@@ -6,6 +6,7 @@ from spacefit.domain.views import Progress, SearchCard, Snapshot
 from spacefit.repository.catalog import units
 from spacefit.repository.db import Connection, Database, access, audit, json_value, uid
 from spacefit.repository.jobs import enqueue, lock_lease
+from spacefit.repository.meter import hold_comparison, quote
 from spacefit.service.errors import Conflict, Missing
 
 
@@ -76,7 +77,9 @@ class PgSearchRepository:
     def __init__(self, db: Database):
         self.db = db
 
-    def enqueue(self, scope: Scope, query: SearchQuery, key: str) -> str:
+    def enqueue(
+        self, scope: Scope, query: SearchQuery, key: str, acceptance: str | None = None
+    ) -> str:
         with self.db.transaction() as conn:
             access(conn, scope, True, lock=True)
             data = query.model_dump(mode="json", by_alias=True)
@@ -101,14 +104,11 @@ class PgSearchRepository:
                 (scope.org, scope.project, query.furniture_revision),
             ).fetchone():
                 raise Missing("Сначала сохраните набор мебели")
-            if query.plan_revisions:
-                plans = conn.execute(
-                    "SELECT id FROM plan_revisions WHERE org=%s AND project=%s AND id=ANY(%s)",
-                    (scope.org, scope.project, list(query.plan_revisions)),
-                ).fetchall()
-                if len(plans) != len(set(query.plan_revisions)):
-                    raise Missing("План недоступен")
+            charge = quote(conn, scope, query, lock=True)
+            if charge.pending:
+                raise Conflict(charge.pending)
             job = enqueue(conn, scope, "search", data)
+            hold_comparison(conn, scope, charge, acceptance, job)
             conn.execute(
                 "INSERT INTO searches(org,project,actor,id,request_key,query) VALUES(%s,%s,%s,%s,%s,%s)",
                 (*keys, job, key, json_value(query)),

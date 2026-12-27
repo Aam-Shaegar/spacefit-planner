@@ -131,7 +131,11 @@ export type Job = { id: string; state: string; error: string | null; output?: un
 export type Started = { id: string }
 export const uuid = () => crypto.randomUUID()
 export const size = (n: number) => (n / 10).toLocaleString("ru-RU", { maximumFractionDigits: 1 })
-export const price = (n: number) => n.toLocaleString("ru-RU") + " ₽"
+export const price = (n: number) =>
+  n.toLocaleString("ru-RU", {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }) + " ₽"
 export const date = (d: string) =>
   new Date(d).toLocaleString("ru-RU", {
     day: "numeric",

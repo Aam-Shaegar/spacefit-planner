@@ -6,6 +6,7 @@ from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo
 from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
+from spacefit.service.billing import Payments
 from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Forbidden, Unauthenticated
@@ -29,6 +30,7 @@ class Services:
     drawings: DrawingImport | None
     widgets: Widgets
     leads: LeadService
+    payments: Payments
 
 
 def session(request: Request) -> SessionInfo:
@@ -101,6 +103,6 @@ async def read_bytes(request: Request, limit: int) -> bytes:
     data = bytearray()
     async for part in request.stream():
         if len(data) + len(part) > limit:
-            raise BadInput("file", f"Файл превышает {limit // 1024**2} МБ")
+            raise BadInput("file", f"Превышен допустимый размер данных ({limit // 1024} КиБ)")
         data.extend(part)
     return bytes(data)

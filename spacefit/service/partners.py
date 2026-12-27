@@ -4,17 +4,31 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
+from spacefit.domain.billing import PaymentProfile
 from spacefit.domain.model import Value
 from spacefit.domain.visits import ConnectionProfile
 from spacefit.service.errors import BadInput, Unauthenticated, Unavailable
 
 
 class Profiles:
-    def __init__(self, configuration: str, local: bool):
-        profiles = TypeAdapter(tuple[ConnectionProfile, ...]).validate_json(configuration)
+    def __init__(self, configuration: str, local: bool, payment: bool = False):
+        try:
+            profiles: tuple[ConnectionProfile, ...] = (
+                TypeAdapter(tuple[PaymentProfile, ...]).validate_json(configuration)
+                if payment
+                else TypeAdapter(tuple[ConnectionProfile, ...]).validate_json(configuration)
+            )
+        except ValidationError:
+            raise ValueError("Неверная конфигурация интеграции") from None
         self.entries: dict[tuple[str, str], ConnectionProfile] = {}
         secrets = set()
         for profile in profiles:
+            if (
+                not local
+                and isinstance(profile, PaymentProfile)
+                and not profile.checkout_origin.startswith("https://")
+            ):
+                raise ValueError("Для страницы оплаты требуется HTTPS")
             parsed = urlsplit(profile.url)
             if (
                 not parsed.hostname

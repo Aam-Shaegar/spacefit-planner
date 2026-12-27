@@ -2,6 +2,7 @@ from psycopg.types.json import Jsonb
 
 from spacefit.domain.search import Job, Scope
 from spacefit.repository.db import Connection, Database, uid
+from spacefit.repository.meter import settle
 from spacefit.service.errors import Conflict
 
 
@@ -62,6 +63,8 @@ class PgQueue:
     def complete(self, job: Job, output: dict | None = None) -> None:
         with self.db.transaction() as conn:
             lock_lease(conn, job)
+            if job.kind in ("search", "extract"):
+                settle(conn, job)
             conn.execute(
                 """UPDATE jobs SET state='complete',finished_at=now(),output=%s,lease=NULL,error_code=NULL
                 WHERE id=%s""",
@@ -85,6 +88,7 @@ class PgQueue:
                 ),
             )
             if not again:
+                conn.execute("DELETE FROM meter_holds WHERE job=%s", (job.id,))
                 conn.execute(
                     """INSERT INTO events(org,project,id,type,version,payload,occurred_at)
                     VALUES(%s,%s,%s,'job.failed',1,%s,now())""",

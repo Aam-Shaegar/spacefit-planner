@@ -38,12 +38,18 @@ type Analysis = {
     cheaper: boolean | null
   } | null
 }
-type Props = { org: string; domains: string[]; run: StaffAction }
+type Props = {
+  org: string
+  domains: string[]
+  run: StaffAction
+  revision: string
+  reload: () => Promise<void>
+}
 const root = "/admin/trials"
 const amount = (n: number | null) => (n === null ? "" : (n / 100).toFixed(2))
 const percent = (n: number) => (100 * n).toLocaleString("ru-RU", { maximumFractionDigits: 2 })
 
-export function Pilot({ org, domains, run }: Props) {
+export function Pilot({ org, domains, run, revision, reload }: Props) {
   const [board, set] = useState<Board>()
   const [selection, select] = useState("")
   const [confirmed, confirm] = useState(false)
@@ -106,6 +112,29 @@ export function Pilot({ org, domains, run }: Props) {
         <span>
           {complex.active ? "Включён" : "Остановлен"} · В продаже {complex.units}
         </span>
+        <button
+          className={"link" + (complex.active ? " danger" : "")}
+          onClick={() => {
+            if (
+              window.confirm(
+                complex.active
+                  ? "Скрыть комплекс в выдаче и закрыть набор в пилот? Виджет перестанет открываться."
+                  : "Открыть доступ к актуальным предложениям комплекса?",
+              )
+            )
+              void run(async () => {
+                await api("/admin/complexes/" + complex.id, "PUT", {
+                  expected: revision,
+                  active: !complex.active,
+                })
+                await reload()
+                await refresh(complex.id, current?.id)
+                return complex.active ? "Показ комплекса остановлен" : "Показ комплекса возобновлён"
+              })
+          }}
+        >
+          {complex.active ? "Остановить показ ЖК" : "Включить показ ЖК"}
+        </button>
         <button className="secondary" onClick={() => void run(() => refresh(complex.id, current?.id))}>
           <RefreshCw size={15} />
           Обновить отчёт

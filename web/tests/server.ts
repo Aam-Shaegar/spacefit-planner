@@ -17,6 +17,10 @@ export async function server() {
   const info = JSON.parse(await read()) as { origin: string; link: string }
   return {
     origin: info.origin,
+    async arrange(scenario: "plan" | "paid") {
+      child.stdin.write(scenario + "\n")
+      if ((await read()) !== scenario) throw Error("Сценарий стенда не подтвердился")
+    },
     async contact() {
       child.stdin.write("contact\n")
       return read()

@@ -15,6 +15,7 @@ import { api, message } from "./api"
 import { Badge, Busy, Modal, Notice } from "./ui"
 import { date, size, type Session, type Snapshot, type Workspace, type Started } from "./types"
 import { PlanEditor } from "./PlanEditor"
+import { Wallet } from "./Payments"
 
 export function Profile({
   info,
@@ -35,6 +36,7 @@ export function Profile({
         <div className="form">
           <p>{info.email}</p>
           <p>Сохранённые проекты доступны на других устройствах по ссылке из письма.</p>
+          <Wallet />
           <button className="secondary" onClick={logout}>
             <LogOut size={17} />
             Выйти

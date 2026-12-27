@@ -18,12 +18,14 @@ export async function api<T>(
   project?: string,
   key?: string,
   signal?: AbortSignal,
+  comparison?: string,
 ): Promise<T> {
   const headers = new Headers()
   const frame = await frameSession()
   if (frame) headers.set("Authorization", "Widget " + frame.token)
   if (project) headers.set("X-Project-Id", project)
   if (key) headers.set("Idempotency-Key", key)
+  if (comparison) headers.set("X-Comparison-Id", comparison)
   if (body !== undefined && !(body instanceof Blob)) headers.set("Content-Type", "application/json")
   let response: Response
   try {

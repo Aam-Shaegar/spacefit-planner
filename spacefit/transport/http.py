@@ -18,6 +18,7 @@ from spacefit.service.errors import (
     Unavailable,
 )
 from spacefit.service.identity import authorize
+from spacefit.transport.billing import billing_routes
 from spacefit.transport.catalog import catalog_routes, stock_routes
 from spacefit.transport.context import Services, editable, project, session
 from spacefit.transport.vision import recognition_routes
@@ -31,7 +32,7 @@ def policy(ancestor: str = "'none'") -> str:
 
 
 def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
-    app = FastAPI(title="SpaceFit", version="1.0.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="SpaceFit", version="1.4.0", docs_url=None, redoc_url=None)
     app.state.services = services
     app.state.origin = origin
     app.state.secure = origin.startswith("https://")
@@ -138,7 +139,9 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
     ) -> Started:
         scope = authorize(info, request.headers.get("X-Project-Id"), write=True)
         services.accounts.throttle("search/" + info.actor, 60)
-        return services.searches.start(scope, body, key, info.widget_complex)
+        return services.searches.start(
+            scope, body, key, info.widget_complex, request.headers.get("X-Comparison-Id")
+        )
 
     @app.get("/api/v1/searches/{identifier}")
     def progress(identifier: Identifier, scope: Annotated[Scope, Depends(project)]) -> Progress:
@@ -151,6 +154,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
     app.include_router(routes(services))
     app.include_router(widget_routes(services))
     app.include_router(visit_routes(services))
+    app.include_router(billing_routes(services))
     app.include_router(catalog_routes(services))
     app.include_router(stock_routes(services))
     app.include_router(recognition_routes(services))

@@ -5,6 +5,7 @@ from spacefit.domain.search import Scope
 from spacefit.domain.views import ProjectInfo, SessionInfo
 from spacefit.example import home
 from spacefit.repository.db import Connection, Database, audit, json_value, uid
+from spacefit.repository.meter import available
 from spacefit.service.errors import Missing
 
 
@@ -57,6 +58,9 @@ def session_info(conn: Connection, token: str) -> SessionInfo | None:
     until = row.pop("elevated_until")
     return SessionInfo(
         **row,
+        credits=available(conn, Scope(org=row["org"], actor=row["actor"], project="account"))[0]
+        if row["email"]
+        else 0,
         projects=tuple(ProjectInfo.model_validate(p) for p in projects),
         elevated=bool(until and until > datetime.now(UTC)),
     )

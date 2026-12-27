@@ -1,6 +1,7 @@
 import httpx
 from pydantic import ValidationError
 
+from spacefit.domain.billing import Checkout, PaymentLink, PaymentProfile
 from spacefit.domain.model import Value
 from spacefit.domain.visits import ConnectionProfile, CrmMessage, Receipt, Withdrawal
 from spacefit.service.errors import BadInput, Unavailable
@@ -42,3 +43,8 @@ class CrmClient:
         return exchange(
             Receipt, profile, "PUT", "/v1/leads/" + message.lead_id, message.event_id, message
         )
+
+
+class PaymentClient:
+    def checkout(self, profile: PaymentProfile, body: Checkout) -> PaymentLink:
+        return exchange(PaymentLink, profile, "POST", "/v1/checkouts", body.order_id, body)

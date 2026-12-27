@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from spacefit.adapters.inspector import ProcessInspector
 from spacefit.adapters.mail import SmtpMail, TotpVerifier
+from spacefit.adapters.partners import PaymentClient
 from spacefit.adapters.recognition import HttpExtractor
 from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
@@ -20,6 +21,7 @@ from spacefit.geometry.solver import CpSatSolver
 from spacefit.geometry.validator import PolygonValidator
 from spacefit.repository.accounts import PgAccounts
 from spacefit.repository.assets import PgAssets
+from spacefit.repository.billing import PgBilling
 from spacefit.repository.catalog import PgCatalog
 from spacefit.repository.collaboration import PgCollaboration
 from spacefit.repository.db import Database
@@ -33,6 +35,7 @@ from spacefit.repository.vision import PgVision
 from spacefit.repository.widget import PgWidgets
 from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
+from spacefit.service.billing import Payments
 from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import Forbidden
@@ -94,6 +97,16 @@ def application(db: Database, settings: Settings) -> FastAPI:
     mail = mail_service(settings)
     factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
     services = Services(
+        payments=Payments(
+            PgBilling(db),
+            Profiles(
+                env.get("SPACEFIT_PAYMENT_PROFILES", "[]"),
+                settings.environment == "development",
+                payment=True,
+            ),
+            PaymentClient(),
+            settings.origin,
+        ),
         widgets=Widgets(PgWidgets(db)),
         leads=lead_service(db, settings, mail),
         catalog=CatalogSync(

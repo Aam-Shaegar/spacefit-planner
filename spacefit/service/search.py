@@ -36,13 +36,18 @@ class SearchService:
         self.writer = writer
 
     def start(
-        self, scope: Scope, query: SearchQuery, key: str, complex_id: str | None = None
+        self,
+        scope: Scope,
+        query: SearchQuery,
+        key: str,
+        complex_id: str | None = None,
+        acceptance: str | None = None,
     ) -> Started:
         if complex_id:
             if query.plan_revisions or query.complex_id not in {None, complex_id}:
                 raise Forbidden("Поиск ограничен жилым комплексом")
             query = query.model_copy(update={"complex_id": complex_id})
-        return Started(id=self.repo.enqueue(scope, query, key))
+        return Started(id=self.repo.enqueue(scope, query, key, acceptance))
 
     def progress(self, scope: Scope, identifier: str) -> Progress:
         return self.repo.progress(scope, identifier)

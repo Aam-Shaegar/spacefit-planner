@@ -48,6 +48,7 @@ import { Profile, Projects, Compare, Share } from "./Projects"
 import { PlanImport } from "./PlanImport"
 import { useSource } from "./Source"
 import { Staff } from "./Staff"
+import { ApproveComparison, type Approval, type Quote } from "./Payments"
 import { readableAccent } from "./theme"
 import { Visit, Visits, Ordinary } from "./Visits"
 import { announce, embedded, frameSession, tabStore, draftStore } from "./frame"
@@ -71,12 +72,14 @@ type Dialog =
 const sessionParams = new URLSearchParams(location.hash.slice(1))
 const org = new URLSearchParams(location.search).get("org")
 const shareToken = embedded ? null : sessionParams.get("share")
+const paymentReturn = !embedded && sessionParams.has("payment")
 const loginToken = embedded ? null : sessionParams.get("login")
 const sessionUrl = "/session" + (org ? "?organization=" + encodeURIComponent(org) : "")
 const keyFor = (id: string) => "spacefit-draft-" + id
 const writable = () => window.navigator.onLine
 
 function App() {
+  const [approval, ask] = useState<Approval>()
   const [appointment, pickUnit] = useState<Unit>()
   const [info, setInfo] = useState<Session | null>(null)
   const [workspace, setWorkspace] = useState<Workspace | null>(null)
@@ -203,8 +206,10 @@ function App() {
       const state = await api<Progress>("/searches/" + id, "GET", undefined, space, undefined, signal)
       if (seq !== current.current) return
       setProgress(state)
-      if (state.state === "failed" || state.state === "cancelled")
+      if (state.state === "failed" || state.state === "cancelled") {
+        attempt.current = null
         throw new Error("Расчёт прерван. Повторите поиск.")
+      }
       if (!choice && state.results.length) {
         choice = (state.results.find((r) => r.status === "verified") || state.results[0]).layoutId
         const view = await load(choice, space, true)
@@ -258,10 +263,55 @@ function App() {
         deep,
         planRevisions: next.planIds,
       }
+      let quote: Quote | undefined
+      if (body.planRevisions.length) {
+        quote = await api<Quote>("/comparisons/quote", "POST", body, space, undefined, abort.signal)
+        if (seq !== current.current) return
+        if (quote.units) {
+          if (!user.email || quote.credits < 1) {
+            setDraft(next)
+            await refresh(space)
+            if (seq !== current.current) return
+            setError(
+              user.email
+                ? "Для этого поиска нужно одно сравнение. Пополните пакет в профиле."
+                : "Чтобы оплатить сравнение, войдите по почте. План сохранён в проекте.",
+            )
+            open("account")
+            return
+          }
+          const accepted = await new Promise<boolean>((resolve) =>
+            ask({
+              quote: quote!,
+              decide: (answer) => {
+                ask(undefined)
+                resolve(answer)
+              },
+            }),
+          )
+          if (!accepted || seq !== current.current) {
+            if (seq === current.current) {
+              setDraft({ ...next, furniture })
+              await refresh(space)
+            }
+            return
+          }
+        }
+      }
       const serialized = JSON.stringify(body)
       const key = attempt.current?.body === serialized ? attempt.current.key : uuid()
       attempt.current = { body: serialized, key }
-      const job = await api<Started>("/searches", "POST", body, space, key, abort.signal)
+      const job = quote?.pending
+        ? { id: quote.pending }
+        : await api<Started>(
+            "/searches",
+            "POST",
+            body,
+            space,
+            key,
+            abort.signal,
+            quote?.units ? (quote.operation ?? undefined) : undefined,
+          )
       if (seq !== current.current) return
       pendingRevision.current = null
       setDraft({ ...next, furniture })
@@ -376,6 +426,10 @@ function App() {
       user = await api<Session>(sessionUrl, "POST")
     }
     setInfo(user)
+    if (paymentReturn && !info) {
+      history.replaceState(null, "", location.pathname + location.search)
+      open("account")
+    }
     const preferred = requested || tabStore.getItem("spacefit-project")
     const projectId = (user.projects.find((p) => p.id === preferred) || user.projects[0]).id
     tabStore.setItem("spacefit-project", projectId)
@@ -851,6 +905,7 @@ function App() {
           }}
         />
       )}
+      {approval && <ApproveComparison approval={approval} />}
       {modal === "staff" && info.role && (
         <Staff
           user={info}

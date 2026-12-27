@@ -42,7 +42,7 @@
 .staff-tabs button {
   color: #555d72;
   font-weight: 550;
-  padding: 9px 14px;
+  padding: 9px 9px;
   border-radius: 9px;
 }
 .staff-tabs button[aria-pressed="true"] {
@@ -208,4 +208,12 @@
   inset: 0;
   cursor: pointer;
   opacity: 0;
+}
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.receipt svg {
+  color: var(--green);
 }

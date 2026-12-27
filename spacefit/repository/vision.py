@@ -4,6 +4,7 @@ from spacefit.domain.search import Job, Scope
 from spacefit.domain.vision import Assignment, ExtractRequest, Recognition, Underlay
 from spacefit.repository.db import Connection, Database, access, audit, json_value
 from spacefit.repository.jobs import enqueue, lock_lease
+from spacefit.repository.meter import hold_plan
 from spacefit.repository.staff import staff
 from spacefit.service.errors import Forbidden, Missing
 
@@ -66,6 +67,8 @@ class PgVision:
             if found:
                 return str(found["id"])
             identifier = schedule(conn, scope, request, run, operation)
+            if scope.project == "catalog" and run.lane in ("primary", "canary"):
+                hold_plan(conn, scope, operation, identifier)
             if shadow:
                 schedule(
                     conn,
