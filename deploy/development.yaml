@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+    restart: unless-stopped
+    shm_size: 128m
+    environment:
+      POSTGRES_DB: planner
+      POSTGRES_USER: owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets:
+      - password
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD","pg_isready","-U","owner","-d","planner"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  storage:
+    image: spacefit-storage:lab
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    secrets:
+      - access
+    volumes:
+      - objects:/data
+    healthcheck:
+      test: ["CMD-SHELL","wget -S -O /dev/null http://127.0.0.1:9000/ 2>&1 | grep 403"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+volumes:
+  objects:
+  database:
+secrets:
+  access:
+    file: ${SF_SECRETS:?}/storage
+  password:
+    file: ${SF_SECRETS:?}/postgres

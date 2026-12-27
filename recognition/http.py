@@ -22,6 +22,7 @@ from recognition.network import Weights
 from spacefit.domain.model import Identifier, Value
 from spacefit.domain.search import Extraction
 from spacefit.domain.vision import Crop
+from spacefit.runtime import read_secrets
 from spacefit.service.errors import BadInput, Unavailable
 
 
@@ -136,6 +137,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=51912, type=int)
     args = parser.parse_args()
+    read_secrets("ml")
     cv.setNumThreads(1)
     weights = Weights.load(args.weights, args.sha256)
     service = make_app(

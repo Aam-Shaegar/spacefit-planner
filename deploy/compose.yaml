@@ -1,0 +1,171 @@
+x-restricted: &restricted
+  read_only: true
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  pids_limit: 240
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+x-runtime: &runtime
+  SPACEFIT_ENV: ${SF_ENV:?}
+  SPACEFIT_CONFIG_FILE: /run/secrets/settings
+  SPACEFIT_ORIGIN: ${SF_ORIGIN:?}
+  SPACEFIT_ORG: ${SF_ORG:?}
+x-application: &application
+  <<: *runtime
+  SPACEFIT_S3_ENDPOINT: ${SF_BUCKET_URL:?}
+  SPACEFIT_S3_BUCKET: ${SF_BUCKET:?}
+  SPACEFIT_S3_REGION: ${SF_REGION:-us-east-1}
+  SPACEFIT_ML_URL: ${SF_ML_URL:?}
+  SPACEFIT_ML_VERSION: ${SF_ML_VERSION:?}
+  SPACEFIT_ML_SHA256: ${SF_ML_SHA256:?}
+  SPACEFIT_ML_CANDIDATE_URL: ${SF_CANDIDATE_URL:-}
+  SPACEFIT_ML_CANDIDATE_VERSION: ${SF_CANDIDATE_VERSION:-}
+  SPACEFIT_ML_CANDIDATE_SHA256: ${SF_CANDIDATE_SHA256:-}
+  SPACEFIT_SMTP_HOST: ${SF_SMTP_HOST:-}
+  SPACEFIT_SMTP_PORT: ${SF_SMTP_PORT:-587}
+  SPACEFIT_SMTP_USER: ${SF_SMTP_USER:-}
+  SPACEFIT_SMTP_FROM: ${SF_SMTP_FROM:-spacefit@example.invalid}
+x-model: &model
+  <<: *restricted
+  restart: unless-stopped
+  mem_limit: 2g
+  environment:
+    SPACEFIT_ENV: ${SF_ENV:?}
+    SPACEFIT_CONFIG_FILE: /run/secrets/settings
+    SPACEFIT_ML_S3_BASE: ${SF_BUCKET_URL:?}/${SF_BUCKET:?}
+  secrets:
+    - source: inference
+      target: settings
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8081/health/ready',timeout=3).close()"]
+    interval: 15s
+    timeout: 5s
+    retries: 4
+    start_period: 25s
+services:
+  site:
+    <<: *restricted
+    image: ${SF_WEB_IMAGE:?}
+    network_mode: none
+    volumes:
+      - site:/site
+  api:
+    <<: *restricted
+    image: ${SF_API_IMAGE:?}
+    restart: unless-stopped
+    mem_limit: 1800m
+    depends_on:
+      site:
+        condition: service_completed_successfully
+    environment:
+      <<: *application
+      SPACEFIT_WEB: /client
+    secrets:
+      - source: api
+        target: settings
+    ports:
+      - "127.0.0.1:${SF_API_PORT:-51880}:8080"
+    volumes:
+      - type: volume
+        source: site
+        target: /client
+        read_only: true
+        volume:
+          nocopy: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health/ready',timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 25s
+  worker:
+    <<: *restricted
+    image: ${SF_WORKER_IMAGE:?}
+    restart: unless-stopped
+    mem_limit: 2400m
+    stop_grace_period: 65s
+    command: ["worker","--kinds","${SF_WORK_KINDS:-search,export,purge,extract,import,resync,crm}"]
+    environment:
+      <<: *application
+      SPACEFIT_WORKERS: ${SF_WORKERS:-4}
+    secrets:
+      - source: worker
+        target: settings
+  ml:
+    <<: *model
+    image: ${SF_ML_IMAGE:?}
+    command: ["--weights","/model.npz","--sha256","${SF_ML_SHA256:?}","--host","0.0.0.0","--port","8081"]
+    volumes:
+      - type: bind
+        source: ${SF_REGISTRY:?}/${SF_BASELINE:?}/weights.npz
+        target: /model.npz
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${SF_ML_PORT:-51912}:8081"
+  candidate:
+    <<: *model
+    profiles: [candidate]
+    image: ${SF_CANDIDATE_IMAGE:-${SF_ML_IMAGE:?}}
+    command: ["--weights","/model.npz","--sha256","${SF_CANDIDATE_SHA256:-}","--host","0.0.0.0","--port","8081"]
+    volumes:
+      - type: bind
+        source: ${SF_REGISTRY:?}/${SF_CANDIDATE:-candidate}/weights.npz
+        target: /model.npz
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - "127.0.0.1:${SF_CANDIDATE_PORT:-51913}:8081"
+  migrate:
+    <<: *restricted
+    profiles: [ops]
+    image: ${SF_API_IMAGE:?}
+    environment: *runtime
+    secrets:
+      - source: owner
+        target: settings
+    command: [migrate]
+  grants:
+    <<: *restricted
+    profiles: [ops]
+    image: ${SF_API_IMAGE:?}
+    environment: *runtime
+    secrets:
+      - source: grants
+        target: settings
+    entrypoint: ["python","-m","spacefit.roles"]
+    command: ["--runtime","${SF_RUNTIME_ROLE:?}","--reader","${SF_READER_ROLE:?}"]
+  manage:
+    <<: *restricted
+    profiles: [ops]
+    image: ${SF_API_IMAGE:?}
+    environment: *runtime
+    secrets:
+      - source: management
+        target: settings
+    entrypoint: ["python","-m","spacefit.manage"]
+volumes:
+  site:
+    name: "${COMPOSE_PROJECT_NAME:?}-ui-${SF_WEB_SLOT:?}"
+secrets:
+  api:
+    file: ${SF_SECRETS:?}/api.json
+  worker:
+    file: ${SF_SECRETS:?}/worker.json
+  owner:
+    file: ${SF_SECRETS:?}/owner.json
+  grants:
+    file: ${SF_SECRETS:?}/grants.json
+  management:
+    file: ${SF_SECRETS:?}/management.json
+  inference:
+    file: ${SF_SECRETS:?}/inference.json

@@ -87,3 +87,19 @@ jobs:
       - run: uv run --no-sync python -m scripts.lab test
       - run: uv run --no-sync python -m scripts.lab browser
       - run: uv run --no-sync python -m scripts.rehearse
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.14.0'
+      - run: uv sync --locked --all-extras
+      - run: docker version && docker compose version
+      - run: uv run --no-sync python -m scripts.stack start
+      - run: uv run --no-sync python -m scripts.stack up
+      - run: uv run --no-sync python -m scripts.stack down
+        if: always() && hashFiles('.local/stack/deployment.json') != ''

@@ -77,7 +77,7 @@ class PgRecovery:
         if not config.get("host") or not config.get("user"):
             raise ValueError("В DSN укажите пользователя и адрес")
         if (
-            not config["host"].startswith("/")
+            (not config["host"].startswith("/") or "," in config["host"])
             and config.get("sslmode") != "verify-full"
             and not (development and config["host"] in {"localhost", "127.0.0.1", "db"})
         ):

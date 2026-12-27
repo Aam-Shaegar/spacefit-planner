@@ -8,6 +8,7 @@ from spacefit.bootstrap import application
 from spacefit.config import Settings
 from spacefit.repository.db import Database, migrate
 from spacefit.repository.seed import seed
+from spacefit.runtime import read_secrets
 from spacefit.worker import Worker
 
 
@@ -19,6 +20,7 @@ def main() -> None:
     parser.add_argument("--port", default=51880, type=int)
     parser.add_argument("--kinds", default="search,export,purge,extract,import,resync,crm")
     args = parser.parse_args()
+    read_secrets(args.action)
     settings = Settings.load()
     if args.action == "migrate":
         print(migrate(settings.dsn))

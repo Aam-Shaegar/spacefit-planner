@@ -106,7 +106,7 @@ def application(db: Database, settings: Settings) -> FastAPI:
         candidate=env.get("SPACEFIT_ML_CANDIDATE_VERSION")
         if env.get("SPACEFIT_ML_CANDIDATE_URL")
         else None,
-        artifact=env.get("SPACEFIT_ML_CANDIDATE_SHA256"),
+        artifact=env.get("SPACEFIT_ML_CANDIDATE_SHA256") or None,
         development=settings.environment == "development",
     )
     services = Services(

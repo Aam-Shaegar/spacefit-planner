@@ -6,6 +6,7 @@ from spacefit.config import Settings
 from spacefit.domain.model import Identifier, Name
 from spacefit.repository.db import Database
 from spacefit.repository.staff import grant, provision
+from spacefit.runtime import read_secrets
 
 
 def main() -> None:
@@ -19,6 +20,7 @@ def main() -> None:
     admin.add_argument("--email", required=True)
     args = cli.parse_args()
     org = TypeAdapter(Identifier).validate_python(args.org)
+    read_secrets("manage")
     db = Database(Settings.load().dsn)
     try:
         if args.action == "tenant":
