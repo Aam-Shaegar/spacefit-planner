@@ -9,6 +9,7 @@ from spacefit.domain.model import Identifier
 from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo, Snapshot, Started
 from spacefit.domain.visits import (
+    Assignment,
     ChannelStatus,
     Contact,
     Decision,
@@ -96,6 +97,11 @@ def visit_routes(s: Services) -> APIRouter:
     def list_visits(scope: Sales, filters: SalesQuery) -> SalesPage:
         s.accounts.throttle("sales/" + scope.actor, 120)
         return leads.repo.query(scope, filters)
+
+    @router.put("/sales/{identifier}/assignment")
+    def assign(scope: Sales, identifier: Identifier, body: Assignment) -> Sale:
+        s.accounts.throttle("assign/" + scope.actor, 120)
+        return leads.repo.assign(scope, identifier, body)
 
     @router.get("/sales/{identifier}/layout")
     def layout(scope: Sales, identifier: Identifier) -> Snapshot:

@@ -91,7 +91,7 @@ class Experience(Value):
         default=Booking(),
         json_schema_extra={
             "default": Booking().model_dump(
-                mode="json", by_alias=True, exclude={"desk", "buyer_updates"}
+                mode="json", by_alias=True, exclude={"desk", "buyer_updates", "capacity"}
             )
         },
     )

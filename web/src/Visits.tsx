@@ -48,6 +48,9 @@ type Lead = {
   delivery: keyof typeof deliveryName
 }
 type Sale = Lead & {
+  assignee: string | null
+  assigneeEmail: string | null
+  assignment: number
   deskNotice: keyof typeof noticeStatus | null
   buyerNotice: keyof typeof noticeStatus | null
   building: string
@@ -491,7 +494,62 @@ const tabs = {
   failed: "Сбой доставки",
 }
 type Group = keyof typeof tabs
-type SalesPage = Record<Exclude<Group, "all">, number> & { rows: Sale[]; offset: number; total: number }
+type Agent = { actor: string; email: string }
+type SalesPage = Record<Exclude<Group, "all">, number> & {
+  rows: Sale[]
+  offset: number
+  total: number
+  viewer: string
+  team: Agent[]
+}
+const emptyFilters = { query: "", assigned: "all", day: "", stage: "all" as Group }
+const openSale = (sale: Sale) =>
+  sale.internal && ["requested", "confirm_stock", "confirmed"].includes(sale.stage)
+function ChooseManager({
+  sale,
+  team,
+  setAgent,
+  close,
+}: {
+  sale: Sale
+  team: Agent[]
+  setAgent: (next: string | null) => void
+  close: () => void
+}) {
+  const [value, setValue] = useState(sale.assignee || "")
+  return (
+    <Modal title={"Ответственный · " + sale.unitId} onClose={close}>
+      <form
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          setAgent(value || null)
+        }}
+      >
+        <p>
+          {sale.building} · {localDate(sale)}
+        </p>
+        <label>
+          Сотрудник
+          <select value={value} onChange={(event) => setValue(event.target.value)}>
+            <option value="">Без ответственного</option>
+            {team.map((item) => (
+              <option value={item.actor} key={item.actor}>
+                {item.email}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="small">
+          У одного сотрудника может быть только один показ в это время. Покупатель не увидит назначение.
+        </p>
+        <button className="primary" disabled={value === (sale.assignee || "")}>
+          Сохранить назначение
+        </button>
+      </form>
+    </Modal>
+  )
+}
 const limit = 25
 
 export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
@@ -499,17 +557,39 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
   const [current, edit] = useState<Sale>()
   const [layout, open] = useState<Snapshot>()
   const [filter, search] = useState("")
-  const [terms, keep] = useState({ query: "", stage: "all" as Group })
+  const [terms, keep] = useState(emptyFilters)
+  const [picked, chooseAgent] = useState<Sale>()
+  const [day, pickDay] = useState("")
   const refresh = async (next = terms, offset = page?.offset || 0) => {
-    const data = await api<SalesPage>("/sales/query", "POST", { ...next, offset, limit })
+    const data = await api<SalesPage>("/sales/query", "POST", {
+      ...next,
+      day: next.day || null,
+      offset,
+      limit,
+    })
     keep(next)
     show(data)
   }
   useEffect(() => {
     void run(() => refresh())
   }, [])
-  const query = (stage: Group, text = filter) =>
-    void run(() => refresh({ stage, query: text.trim() }, 0))
+  const query = (stage: Group, assigned = terms.assigned) =>
+    void run(() => refresh({ stage, query: filter.trim(), day, assigned }, 0))
+  const assign = (sale: Sale, actor: string | null) => {
+    chooseAgent(undefined)
+    void run(async () => {
+      try {
+        await api("/sales/" + sale.id + "/assignment", "PUT", {
+          actor,
+          revision: sale.revision,
+          expected: sale.assignment,
+        })
+      } finally {
+        await refresh()
+      }
+      return actor ? "Ответственный назначен" : "Заявка возвращена в очередь"
+    })
+  }
   const total = page ? page.waiting + page.confirmed + page.completed : 0
   return (
     <>
@@ -529,24 +609,51 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
         <input
           type="search"
           maxLength={128}
-          placeholder="Комплекс, квартира, почта, заявка или встреча"
+          placeholder="ЖК, квартира, почта, № заявки"
           aria-label="Найти заявку"
           value={filter}
           onChange={(event) => search(event.target.value)}
         />
-        {(terms.query || filter) && (
+        <div className="sales-conditions">
+          <label>
+            Дата показа
+            <input
+              max="9999-12-31"
+              min="0001-01-01"
+              type="date"
+              value={day}
+              onChange={(event) => pickDay(event.target.value)}
+            />
+          </label>
+          <label>
+            Ответственный
+            <select
+              disabled={busy}
+              value={terms.assigned}
+              onChange={(event) => query(terms.stage, event.target.value)}
+            >
+              <option value="all">Все заявки</option>
+              <option value="mine">Мои заявки</option>
+              <option value="free">Без ответственного</option>
+            </select>
+          </label>
+        </div>
+        {(terms.query || filter || terms.day || day || terms.assigned !== "all") && (
           <button
             type="button"
             className="link"
             onClick={() => {
               search("")
-              query(terms.stage, "")
+              pickDay("")
+              void run(() => refresh({ ...emptyFilters, stage: terms.stage }, 0))
             }}
           >
             Очистить
           </button>
         )}
-        <button className="secondary">Найти</button>
+        <button className="secondary" disabled={busy}>
+          Найти
+        </button>
       </form>
       {page && (
         <div className="sales-tabs" aria-label="Статус заявки" role="group">
@@ -565,12 +672,13 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
       )}
       {!!page?.failed && (
         <p role="alert">
-          Требуют повторной доставки · {page.failed}. Проверьте подключение CRM и повторите отправку.
+          Требуют повторной доставки · {page.failed}. Проверьте почту или подключение CRM и повторите
+          отправку.
         </p>
       )}
       {page && !busy && !page.rows.length && (
         <p className="sales-empty">
-          {terms.query || terms.stage !== "all"
+          {terms.query || terms.day || terms.assigned !== "all" || terms.stage !== "all"
             ? "Нет подходящих заявок. Смените фильтр или очистите поиск."
             : "Заявок пока нет. Здесь появятся подтверждённые адреса и выбранное время просмотра."}
         </p>
@@ -593,6 +701,37 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
             <span>
               {stageName[row.stage]} · Заявка {row.id.slice(0, 10)}
             </span>
+            {row.internal && (openSale(row) || row.assigneeEmail) && (
+              <div className="sale-owner">
+                <span>
+                  {row.assignee === page.viewer
+                    ? openSale(row)
+                      ? "Вы отвечаете за показ"
+                      : "Ответственный · Вы"
+                    : row.assigneeEmail || "Без ответственного"}
+                </span>
+                {openSale(row) && (
+                  <>
+                    {!row.assignee && (
+                      <button className="link" disabled={busy} onClick={() => assign(row, page.viewer)}>
+                        Взять себе
+                      </button>
+                    )}
+                    {row.assignee === page.viewer && (
+                      <button className="link" disabled={busy} onClick={() => assign(row, null)}>
+                        Вернуть в очередь
+                      </button>
+                    )}
+                    {(page.team.length > 1 ||
+                      (page.team.length > 0 && row.assignee && row.assignee !== page.viewer)) && (
+                      <button className="link" disabled={busy} onClick={() => chooseAgent(row)}>
+                        {row.assignee ? "Передать" : "Назначить"}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
           <div className="staff-hint">
             <b>{row.internal ? "В кабинете компании" : deliveryName[row.delivery]}</b>
@@ -626,7 +765,11 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
               Схема
             </button>
           )}
-          <button className="secondary" onClick={() => edit(row)}>
+          <button
+            className="secondary"
+            disabled={busy || (!page.team.length && !!row.assignee && row.assignee !== page.viewer)}
+            onClick={() => edit(row)}
+          >
             Встреча
           </button>
         </div>
@@ -668,6 +811,14 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
           </p>
           <Notice />
         </Modal>
+      )}
+      {picked && page && (
+        <ChooseManager
+          sale={picked}
+          team={page.team}
+          close={() => chooseAgent(undefined)}
+          setAgent={(actor) => assign(picked, actor)}
+        />
       )}
       {current && (
         <Meeting

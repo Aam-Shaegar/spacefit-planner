@@ -391,7 +391,13 @@ export function CompanyEditor({ setup, apply, run, dirty, team }: Props) {
                   value={org.channels[field] || ""}
                   onChange={(e) => {
                     if (field === "crm" && e.target.value)
-                      schedule({ ...booking, internal: false, desk: null, buyerUpdates: false })
+                      schedule({
+                        ...booking,
+                        internal: false,
+                        desk: null,
+                        buyerUpdates: false,
+                        capacity: null,
+                      })
                     edit({ ...org, channels: { ...org.channels, [field]: e.target.value || null } })
                   }}
                 >
@@ -425,7 +431,11 @@ export function CompanyEditor({ setup, apply, run, dirty, team }: Props) {
           }}
           internal={(on) => {
             if (on) edit({ ...org, channels: { ...org.channels, crm: null } })
-            schedule({ ...booking, internal: on, ...(on ? {} : { desk: null, buyerUpdates: false }) })
+            schedule({
+              ...booking,
+              internal: on,
+              ...(on ? { capacity: 1 } : { desk: null, buyerUpdates: false, capacity: null }),
+            })
             touch()
           }}
         />

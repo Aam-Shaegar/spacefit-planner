@@ -32,3 +32,22 @@ def test_dst_skips_missing_and_repeated_local_intervals():
             assert all(moment.hour != 2 for moment in local)
         else:
             assert not rules.accepts(datetime(2026, 10, 25, 1, tzinfo=UTC), zone, now)
+
+
+def test_moved_office_excludes_partially_overlapping_shows_across_offsets():
+    now = datetime(2027, 1, 1, 0, 15, tzinfo=UTC)
+    rules = Booking(internal=True, capacity=2, weekdays=(5,), opens=420, closes=510, days_ahead=7)
+    zone = ZoneInfo("Asia/Kathmandu")
+    start = now + timedelta(hours=1)
+    occupied = {start - timedelta(minutes=15): 1, start + timedelta(minutes=15): 1}
+    assert rules.free(zone, now, occupied) == (
+        start + timedelta(minutes=30),
+        start + timedelta(minutes=60),
+    )
+    assert rules.free(zone, now, {start: 2}) == (
+        start + timedelta(minutes=30),
+        start + timedelta(minutes=60),
+    )
+    assert rules.free(zone, now, {start + timedelta(minutes=15)}) == (
+        start + timedelta(minutes=60),
+    )

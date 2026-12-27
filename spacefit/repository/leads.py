@@ -7,6 +7,7 @@ from spacefit.domain.company import Experience
 from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo, Snapshot
 from spacefit.domain.visits import (
+    Assignment,
     Contact,
     Decision,
     Lead,
@@ -17,6 +18,7 @@ from spacefit.domain.visits import (
     Submission,
 )
 from spacefit.domain.widget import Choice
+from spacefit.repository import schedule as office
 from spacefit.repository.db import Connection, access, audit, uid
 from spacefit.repository.delivery import PgDelivery, emit
 from spacefit.repository.identity import fingerprint
@@ -35,7 +37,9 @@ LEAD_SOURCE = """ FROM leads l JOIN lead_events a ON (a.org,a.lead_id,a.revision
 
 SALE_FIELDS = (
     LEAD_FIELDS
-    + """,l.email,e.delivered_at,l.crm_id,l.minutes,l.complaint,l.operator,
+    + """,l.email,e.delivered_at,l.crm_id,l.minutes,l.complaint,l.operator,l.assignee,l.assignment,
+    (SELECT p.email FROM org_roles r JOIN people p ON p.id=r.actor WHERE r.org=l.org AND r.actor=l.assignee
+     AND r.role IN ('admin','sales') AND p.verified_at IS NOT NULL) AS assignee_email,
     c.name || ' · ' || b.name AS building,u.floor,
     coalesce(j.attempt,0) AS attempts,
     (SELECT n.state FROM visit_notices n WHERE (n.org,n.lead_id,n.stage)=(l.org,l.id,l.stage)
@@ -97,6 +101,7 @@ def advance(
     buyer: bool = False,
     external: Outcome | None = None,
     channel: str | None = None,
+    manager: bool = False,
 ) -> str:
     row = conn.execute(
         """SELECT * FROM leads WHERE org=%s AND id=%s AND erased_at IS NULL FOR UPDATE""",
@@ -104,6 +109,8 @@ def advance(
     ).fetchone()
     if not row:
         raise Missing("Заявка недоступна")
+    if manager and row["assignee"] not in (None, scope.actor):
+        raise Forbidden("За эту заявку отвечает другой сотрудник")
     if buyer and (
         row["actor"] != scope.actor
         or row["project"] != scope.project
@@ -213,15 +220,8 @@ class PgLeads(PgDelivery):
                 raise Unavailable("Запись на просмотр пока не подключена")
             unit = check_choice(conn, scope, choice, info)
             now = datetime.now(UTC)
-            rows = conn.execute(
-                """SELECT appointment_at FROM leads WHERE org=%s AND unit_id=%s
-                AND stage IN ('requested','confirm_stock','confirmed')
-                AND appointment_at BETWEEN %s AND %s""",
-                (scope.org, unit.id, now, now + timedelta(days=calendar.booking.days_ahead)),
-            ).fetchall()
-        times = calendar.booking.free(
-            ZoneInfo(calendar.time_zone), now, {row["appointment_at"] for row in rows}
-        )
+            taken = office.taken(conn, scope.org, unit.id, calendar, now)
+        times = calendar.booking.free(ZoneInfo(calendar.time_zone), now, taken)
         return Slots(
             version=calendar.version,
             internal=calendar.channel == INBOX,
@@ -301,6 +301,7 @@ class PgLeads(PgDelivery):
                 )
             unit = check_choice(conn, scope, body, info)
             verified = proof(conn, scope, body)
+            office.reserve(conn, scope.org, unit.id, calendar, body.appointment_at)
             share_id = None
             if body.layout_id:
                 share_id = uid()
@@ -396,9 +397,18 @@ class PgLeads(PgDelivery):
     def query(self, scope: Scope, filters: SalesQuery) -> SalesPage:
         with self.db.transaction() as conn:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            staff(conn, scope, ("sales", "admin"))
+            role = staff(conn, scope, ("sales", "admin"))
             source = SALE_SOURCE
             args: list[object] = [scope.org]
+            if filters.assigned == "mine":
+                source += " AND l.assignee=%s"
+                args.append(scope.actor)
+            if filters.assigned == "free":
+                source += " AND l.assignee IS NULL AND l.channel=%s AND l.stage IN ('requested','confirm_stock','confirmed')"
+                args.append(INBOX)
+            if filters.day:
+                source += " AND (l.appointment_at AT TIME ZONE l.visit_zone)::date=%s"
+                args.append(filters.day)
             if filters.query:
                 source += """ AND position(lower(%s) in lower(concat_ws(' ',l.id,l.unit_id,l.email,l.crm_id,c.name,b.name)))>0"""
                 args.append(filters.query)
@@ -428,11 +438,23 @@ class PgLeads(PgDelivery):
                 [*args, filters.limit, offset],
             ).fetchall()
             return SalesPage(
+                team=office.team(conn, scope.org) if role == "admin" else (),
+                viewer=scope.actor,
                 rows=tuple(Sale.model_validate(row) for row in rows),
                 total=count,
                 offset=offset,
                 **stats,
             )
+
+    def assign(self, scope: Scope, identifier: str, body: Assignment) -> Sale:
+        with self.db.transaction() as conn:
+            office.assign(conn, scope, identifier, body)
+            row = conn.execute(
+                "SELECT " + SALE_FIELDS + SALE_SOURCE + " AND l.id=%s", (scope.org, identifier)
+            ).fetchone()
+            if not row:
+                raise Missing("Заявка недоступна")
+            return Sale.model_validate(row)
 
     def layout(self, scope: Scope, identifier: str) -> Snapshot:
         with self.db.transaction() as conn:
@@ -454,11 +476,12 @@ class PgLeads(PgDelivery):
         self, scope: Scope, identifier: str, decision: Decision, buyer: bool = False
     ) -> Lead:
         with self.db.transaction() as conn:
+            manager = False
             if buyer:
                 access(conn, scope, True)
             else:
-                staff(conn, scope, ("sales", "admin"))
-            advance(conn, scope, identifier, decision, buyer)
+                manager = staff(conn, scope, ("sales", "admin")) == "sales"
+            advance(conn, scope, identifier, decision, buyer, manager=manager)
             return read_lead(conn, scope.org, identifier)
 
     def record(self, org: str, channel: str, outcome: Outcome) -> str:

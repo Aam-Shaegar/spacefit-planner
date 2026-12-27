@@ -50,7 +50,35 @@ export function OfficeHours({
       </label>
       {booking.internal ? (
         <>
-          <p>Заявки появятся в «Продажах». Выберите, кому отправлять уведомления без передачи в CRM.</p>
+          <p>
+            Заявки появятся в «Продажах». Незавершённые заявки занимают время, пока вы их не отмените.
+          </p>
+          <div className="staff-columns">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={booking.capacity != null}
+                onChange={(event) => change({ capacity: event.target.checked ? 1 : null })}
+              />
+              Ограничить число одновременных показов
+            </label>
+            {booking.capacity != null && (
+              <Measure
+                label="Показов одновременно"
+                factor={1}
+                min={1}
+                max={100}
+                unit="шт."
+                value={booking.capacity}
+                onChange={(value) => change({ capacity: value })}
+              />
+            )}
+          </div>
+          <p>
+            {booking.capacity != null
+              ? "Укажите, сколько квартир команда может показать за одни и те же 30 минут."
+              : "Без общего лимита у каждой квартиры своё расписание."}
+          </p>
           <label>
             Получатель новых заявок
             <select

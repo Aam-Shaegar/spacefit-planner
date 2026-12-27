@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import AwareDatetime, EmailStr, Field, SecretStr
@@ -54,7 +55,21 @@ class Lead(Value):
 NoticeState = Literal["pending", "sending", "sent", "skipped", "failed"]
 
 
+class Assignment(Value):
+    expected: int = Field(ge=0, strict=True)
+    revision: int = Field(ge=1, strict=True)
+    actor: Identifier | None
+
+
+class Representative(Value):
+    actor: Identifier
+    email: EmailStr
+
+
 class Sale(Lead):
+    assignee: Identifier | None = None
+    assignee_email: EmailStr | None = None
+    assignment: int = 0
     buyer_notice: NoticeState | None = None
     desk_notice: NoticeState | None = None
     building: str = ""
@@ -70,6 +85,8 @@ class Sale(Lead):
 
 
 class SalesQuery(Value):
+    assigned: Literal["all", "mine", "free"] = "all"
+    day: date | None = None
     query: str = Field(default="", max_length=128)
     stage: Literal["all", "waiting", "confirmed", "completed", "failed"] = "all"
     offset: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
@@ -77,6 +94,8 @@ class SalesQuery(Value):
 
 
 class SalesPage(Value):
+    viewer: Identifier | None = None
+    team: tuple[Representative, ...] = ()
     rows: tuple[Sale, ...]
     total: int
     waiting: int

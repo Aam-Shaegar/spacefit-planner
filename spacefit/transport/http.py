@@ -86,7 +86,7 @@ def create_app(
             "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
         },
         title="SpaceFit",
-        version="1.12.0",
+        version="1.13.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,

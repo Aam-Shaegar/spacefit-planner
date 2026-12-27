@@ -71,6 +71,12 @@ def grant(conn: Connection, org: str, email: str, role: str | None, by: Scope | 
     )
     if role not in ("admin", "sales"):
         withdraw_notices(conn, org, desk=actor)
+        conn.execute(
+            """UPDATE leads SET assignee=NULL, assignment=assignment+1
+            WHERE org=%s AND assignee=%s AND erased_at IS NULL
+            AND stage IN ('requested','confirm_stock','confirmed')""",
+            (org, actor),
+        )
     if role is None:
         conn.execute("DELETE FROM org_roles WHERE org=%s AND actor=%s", (org, actor))
     else:
