@@ -24,6 +24,7 @@ class PgPilot:
             if not header:
                 raise Missing("Пилот не найден")
             config = Trial.model_validate(header)
+            conn.execute("SET LOCAL enable_nestloop = off")
             rows = conn.execute(
                 """WITH windows AS (
                   SELECT org,id,variant,assigned_at,assigned_at + %s * interval '24 hours' AS deadline

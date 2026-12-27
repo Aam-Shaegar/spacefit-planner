@@ -163,6 +163,8 @@ def test_effect_uses_crm_once_per_visitor_with_full_window(crm):
     )
     assert staff.get(url + "/analysis").raise_for_status().json()["difference"] is None
     with db.transaction() as conn:
+        conn.execute("ALTER TABLE participants SET (autovacuum_enabled=false)")
+        conn.execute("ALTER TABLE leads SET (autovacuum_enabled=false)")
         conn.execute(
             """INSERT INTO participants(org,trial,id,visitor_hash,variant,assigned_at)
             SELECT 'north',%s,arm||i,arm||i,arm,now()-interval '31 days'
@@ -189,7 +191,9 @@ def test_effect_uses_crm_once_per_visitor_with_full_window(crm):
             (trial,),
         )
         conn.execute("UPDATE participants SET assigned_at=now() WHERE id='widget8200'")
-    report = staff.get(url + "/analysis").raise_for_status().json()
+    response = staff.get(url + "/analysis", timeout=5).raise_for_status()
+    assert response.elapsed.total_seconds() < 5
+    report = response.json()
     assert report["difference"] is None and report["widget"]["observed"] == 8199
     with db.transaction() as conn:
         conn.execute(
