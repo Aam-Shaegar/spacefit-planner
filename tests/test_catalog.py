@@ -85,6 +85,29 @@ def test_bad_archive(entries):
         members(zip_bytes(entries))
 
 
+@pytest.mark.parametrize(
+    ("field", "bad", "suggestion"),
+    [
+        ("source", "Необычный источник", "латинские"),
+        ("type_id", "=ID()", "латинские"),
+        ("price", "12.75", "рубл"),
+        ("event_at", "2026-03-04", "пояс"),
+        ("status", "то ли продана", "reserved"),
+        ("floor", "622", "300"),
+        ("rooms", "-1", "студии"),
+        ("building", "=A1", "название"),
+    ],
+)
+def test_csv_diagnostic_describes_rule_without_repeating_data(field, bad, suggestion):
+    header, row = EXAMPLE.splitlines()[:2]
+    values = row.split(",")
+    values[header.split(",").index(field)] = bad
+    accepted, errors = parse_csv(header + "\n" + ",".join(values))
+    assert not accepted and len(errors) == 1 and errors[0].row == 2
+    assert errors[0].field == field and suggestion in errors[0].reason
+    assert bad not in errors[0].reason
+
+
 def test_csv_header_date_and_duplicates():
     rows, errors = parse_csv("\ufeff" + EXAMPLE + EXAMPLE.splitlines()[1] + "\n")
     assert len(rows) == 3 and errors[0].row == 5

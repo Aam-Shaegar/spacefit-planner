@@ -77,6 +77,25 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
   const [reset, clear] = useState(0)
   const dirty = useRef(false)
   const scroll = useRef<HTMLDivElement>(null)
+  const navigation = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const menu = navigation.current
+    if (!menu || !tab) return
+    const reveal = () => {
+      const active = menu.querySelector<HTMLElement>('button[aria-pressed="true"]')
+      if (!active) return
+      const area = menu.getBoundingClientRect()
+      const box = active.getBoundingClientRect()
+      if (box.left < area.left || box.right > area.right)
+        menu.scrollLeft += (box.left + box.right - area.left - area.right) / 2
+      if (box.top < area.top || box.bottom > area.bottom)
+        menu.scrollTop += (box.top + box.bottom - area.top - area.bottom) / 2
+    }
+    const observer = new ResizeObserver(reveal)
+    observer.observe(menu)
+    reveal()
+    return () => observer.disconnect()
+  }, [tab])
   const leave = () => {
     if (
       dirty.current &&
@@ -160,7 +179,7 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
         }}
       >
         <div className="staff cabinet">
-          <nav className="cabinet-nav" aria-label="Разделы кабинета">
+          <nav ref={navigation} className="cabinet-nav" aria-label="Разделы кабинета">
             {tabs.map((name) => {
               const Icon = icons[name]
               return (
@@ -275,7 +294,9 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
                     ))}
                   </>
                 )}
-                {tab === "Импорт" && <CatalogueImport data={data} apply={apply} />}
+                {tab === "Импорт" && (
+                  <CatalogueImport data={data} apply={apply} clearFeedback={clearFeedback} />
+                )}
                 {tab === "Квартиры" && <Inventory data={data} apply={apply} />}
                 {tab === "Ошибки" && (
                   <>

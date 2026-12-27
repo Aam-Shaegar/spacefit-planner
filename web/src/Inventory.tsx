@@ -1,6 +1,7 @@
-import { useState } from "react"
-import { Download, FileArchive, FileSpreadsheet, Plus } from "lucide-react"
-import template from "../../examples/stock.csv?raw"
+import { useEffect, useRef, useState } from "react"
+import { Download, FileArchive, Plus } from "lucide-react"
+import { StockUpload } from "./StockUpload"
+import { issueLabel, issueReport } from "./stockFile"
 import { api, download, waitJob } from "./api"
 import { date, price, uuid, type Started } from "./types"
 import type { Batch, Board, Change, Issue, Listing, Report } from "./catalogTypes"
@@ -28,18 +29,7 @@ function Errors({ rows }: { rows: Issue[] }) {
       <button
         className="link"
         onClick={() =>
-          download(
-            new Blob(
-              [
-                [
-                  "Строка,Поле,Причина",
-                  ...rows.map((row) => [row.row, row.field, row.reason].join(",")),
-                ].join("\n"),
-              ],
-              { type: "text/csv;charset=utf-8" },
-            ),
-            "errors.csv",
-          )
+          download(new Blob([issueReport(rows)], { type: "text/csv;charset=utf-8" }), "errors.csv")
         }
       >
         <Download size={15} /> Скачать отчёт
@@ -47,16 +37,19 @@ function Errors({ rows }: { rows: Issue[] }) {
       {rows.map((issue) => (
         <div key={issue.row} className="staff-row">
           <b>Строка {issue.row}</b>
-          <span>{issue.field}</span>
+          <span>{issueLabel(issue.field)}</span>
           <span>{issue.reason}</span>
         </div>
       ))}
     </details>
   )
 }
-export function CatalogueImport({ data, apply }: Props) {
+export function CatalogueImport({ data, apply, clearFeedback }: Props & { clearFeedback: () => void }) {
   const [report, setReport] = useState<Report>()
-  const [csv, choose] = useState<File>()
+  const preview = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (report) preview.current?.scrollIntoView({ block: "start" })
+  }, [report])
   const [zip, drawings] = useState<File>()
   const confirm = (id: string) =>
     apply(async () => {
@@ -73,49 +66,13 @@ export function CatalogueImport({ data, apply }: Props) {
     })
   return (
     <>
-      <div className="staff-columns">
-        <div className="staff-box">
-          <h3>
-            <FileSpreadsheet size={19} /> Квартиры из CSV
-          </h3>
-          <p>До 2 000 строк в UTF-8. Время с часовым поясом, цена в рублях.</p>
-          <button
-            className="link"
-            onClick={() =>
-              download(new Blob([template], { type: "text/csv;charset=utf-8" }), "stock.csv")
-            }
-          >
-            <Download size={16} />
-            Пример CSV
-          </button>
-          <label className="staff-file">
-            <strong>Выбрать CSV</strong>
-            <span>{csv?.name || "Файл не выбран"}</span>
-            <input
-              type="file"
-              aria-label="Файл квартир CSV"
-              accept=".csv,text/csv"
-              onChange={(e) => {
-                choose(e.target.files?.[0])
-                setReport(undefined)
-              }}
-            />
-          </label>
-          <button
-            className="secondary"
-            disabled={!csv}
-            onClick={() =>
-              apply(async () => {
-                if (!csv || csv.size > 2000000) throw Error("Выберите файл меньше 2 МБ")
-                const text = await csv.text()
-                setReport(await api<Report>("/admin/imports", "POST", { csv: text }))
-                return "Проверьте строки перед импортом"
-              })
-            }
-          >
-            Проверить CSV
-          </button>
-        </div>
+      <StockUpload
+        apply={apply}
+        report={(next) => {
+          if (!next) clearFeedback()
+          setReport(next)
+        }}
+      >
         <div className="staff-box">
           <h3>
             <FileArchive size={19} /> Чертежи из ZIP
@@ -149,10 +106,10 @@ export function CatalogueImport({ data, apply }: Props) {
             Загрузить ZIP
           </button>
         </div>
-      </div>
+      </StockUpload>
       {report && (
         <div className="staff-box">
-          <h3>Предпросмотр · принято {report.accepted}</h3>
+          <h3 ref={preview}>Предпросмотр · принято {report.accepted}</h3>
           <Errors rows={report.errors} />
           <div className="staff-table">
             <table>

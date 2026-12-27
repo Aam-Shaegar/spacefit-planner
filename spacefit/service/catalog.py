@@ -62,6 +62,24 @@ class CatalogStore(Protocol):
     def annotate(self, scope: Scope, request: ReviewAction) -> None: ...
 
 
+def csv_hint(field: str) -> str:
+    if field == "source" or field.endswith("_id"):
+        return (
+            "Введите код до 80 символов. Допустимы латинские буквы, цифры, дефис и подчёркивание."
+        )
+    if field == "price":
+        return "Укажите стоимость целым числом рублей от 1 до 1 000 000 000 000."
+    if field == "event_at":
+        return "Укажите действительную дату с часовым поясом. Пример 2026-01-15T10:00:00+03:00. Допуск в будущее 5 минут."
+    if field == "status":
+        return "Сопоставьте статус с одним из значений available, reserved или sold."
+    if field == "rooms":
+        return "Введите число комнат от 0 до 20. Для студии укажите 0."
+    if field == "floor":
+        return "Введите этаж от −10 до 300 целым числом."
+    return "Введите название до 128 символов без переноса строки. Исключите знаки =, +, − и @ в начале."
+
+
 def parse_csv(text: str) -> tuple[list[tuple[int, StockRow]], tuple[RowIssue, ...]]:
     reader = csv.reader(StringIO(text.removeprefix("\ufeff"), newline=""), strict=True)
     valid = []
@@ -80,7 +98,7 @@ def parse_csv(text: str) -> tuple[list[tuple[int, StockRow]], tuple[RowIssue, ..
                 row = StockRow.model_validate(dict(zip(COLUMNS, record, strict=True)))
             except ValidationError as error:
                 field = str(error.errors()[0]["loc"][0])
-                invalid.append(RowIssue(row=number, field=field, reason="Проверьте значение поля"))
+                invalid.append(RowIssue(row=number, field=field, reason=csv_hint(field)))
                 continue
             identity = row.unit_id, row.event_at
             if identity in keys:

@@ -1,0 +1,147 @@
+.csv-map {
+  padding: 18px;
+}
+.csv-map h3,
+.csv-map .csv-tools strong,
+.csv-actions,
+.csv-tools,
+.csv-load {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.csv-tools,
+.csv-actions {
+  flex-wrap: wrap;
+}
+.csv-tools {
+  justify-content: space-between;
+}
+.csv-tools p {
+  margin-top: 5px;
+}
+.csv-tools strong {
+  color: var(--accent);
+  font-size: 14px;
+}
+.csv-actions label.csv-load {
+  flex-direction: row;
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  border-radius: 9px;
+  min-height: 40px;
+  padding: 8px;
+}
+.csv-load:focus-within {
+  outline: 2px solid currentColor;
+}
+.csv-load input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.csv-grid,
+.csv-status,
+.csv-cell,
+.csv-grid label {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+}
+.csv-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.csv-grid label span {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13px;
+}
+.csv-grid select,
+.csv-grid input {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  min-height: 40px;
+}
+.csv-grid small {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+.csv-grid .missing select {
+  background-color: #fffbf1;
+  border-color: #e4c384;
+}
+.csv-grid .missing small,
+.csv-warning {
+  color: #884711;
+}
+.csv-warning {
+  font-size: 13px;
+  background: #fff6e8;
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+.csv-status,
+.csv-map .csv-tools:last-child {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.csv-status {
+  gap: 10px;
+}
+@media (max-width: 980px) {
+  .csv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 630px) {
+  .csv-map {
+    padding: 13px;
+  }
+  .csv-map h3 {
+    font-size: 16px;
+  }
+  .csv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .csv-map .csv-tools:last-child {
+    position: sticky;
+    bottom: 0;
+    background: white;
+    padding: 10px 0;
+    box-shadow: 0 10px 0 white;
+  }
+  .csv-map .csv-tools:last-child button {
+    width: 100%;
+  }
+  .csv-map select,
+  .csv-map input {
+    font-size: 16px;
+  }
+}
+
+.csv-format summary {
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.csv-format p {
+  margin-top: 7px;
+  line-height: 1.55;
+}
