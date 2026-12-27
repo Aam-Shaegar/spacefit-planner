@@ -137,7 +137,7 @@
   padding: 9px 12px 9px 0;
   border-bottom: 1px solid var(--line);
 }
-.staff-table th {
+.staff-table thead th {
   position: sticky;
   top: 0;
   background: #fff;

@@ -30,6 +30,7 @@ from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.leads import PgLeads
 from spacefit.repository.management import PgManagement
+from spacefit.repository.monitoring import PgMonitoring
 from spacefit.repository.operations import PgOperations
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
@@ -42,6 +43,7 @@ from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import Forbidden
 from spacefit.service.identity import IdentityService
+from spacefit.service.monitoring import Telemetry
 from spacefit.service.operations import Operations
 from spacefit.service.partners import Profiles
 from spacefit.service.placement import PlacementService
@@ -109,6 +111,7 @@ def application(db: Database, settings: Settings) -> FastAPI:
     )
     services = Services(
         operations=Operations(PgOperations(db), runtime),
+        telemetry=Telemetry(PgMonitoring(db)),
         payments=Payments(
             PgBilling(db),
             Profiles(

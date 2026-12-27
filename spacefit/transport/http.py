@@ -1,4 +1,7 @@
+import asyncio
 from collections.abc import Callable
+from contextlib import asynccontextmanager
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Request, Response
@@ -33,7 +36,28 @@ def policy(ancestor: str = "'none'") -> str:
 
 
 def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
-    app = FastAPI(title="SpaceFit", version="1.5.0", docs_url=None, redoc_url=None)
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        closed = asyncio.Event()
+
+        async def record():
+            while not closed.is_set():
+                try:
+                    await asyncio.wait_for(closed.wait(), timeout=15)
+                except TimeoutError:
+                    await asyncio.to_thread(services.telemetry.flush)
+            await asyncio.to_thread(services.telemetry.flush)
+
+        task = asyncio.create_task(record())
+        try:
+            yield
+        finally:
+            closed.set()
+            await task
+
+    app = FastAPI(
+        title="SpaceFit", version="1.5.0", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
     app.state.services = services
     app.state.origin = origin
     app.state.secure = origin.startswith("https://")
@@ -47,7 +71,18 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             return JSONResponse({"detail": "Запрос с чужого сайта отклонён"}, status_code=403)
         if request.headers.get("sec-fetch-site") == "cross-site" and request.method != "GET":
             return JSONResponse({"detail": "Недопустимый источник"}, status_code=403)
-        response = await call_next(request)
+        start = perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            org = getattr(request.state, "org", None)
+            route = getattr(request.scope.get("route"), "path", None)
+            if org and route and route.startswith("/api/v1/"):
+                services.telemetry.observe(
+                    org, request.method + " " + route, status, 1000 * (perf_counter() - start)
+                )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -107,6 +142,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             "guest/" + (request.client.host if request.client else "unknown"), 120
         )
         token, info = services.identity.open(request.cookies.get("sf_session"), organization)
+        request.state.org = info.org
         response.set_cookie(
             "sf_session",
             token,

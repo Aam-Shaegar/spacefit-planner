@@ -111,6 +111,13 @@ test("Две модели, копия, 5%, откат, новое распозн
     await button("Изменить").click()
     await wizard.getByRole("button", { name: "Открыть новое распознавание" }).click()
     await calibrate("sf-vision-1.0")
+    await button("Состояние").click()
+    await expect(cabinet.getByText("Состояние сервисов", { exact: false })).toBeVisible()
+    await expect(cabinet.getByText("Повтор", { exact: true })).toBeVisible()
+    await page.screenshot({ path: report.outputPath("monitor.png") })
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await cabinet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(3)
+    await button("Планировки").click()
     await expect(button("Снять с публикации")).toHaveCount(0)
     expect(errors).toEqual([])
   } finally {

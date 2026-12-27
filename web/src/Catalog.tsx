@@ -11,6 +11,7 @@ import { date, type Plan, type Session } from "./types"
 import { Pilot } from "./Pilot"
 import { Monthly } from "./Billing"
 import { Models } from "./Models"
+import { Monitor } from "./Monitor"
 import { SalesList } from "./Visits"
 import { Provisioning } from "./Provisioning"
 import { CatalogueImport, Inventory } from "./Inventory"
@@ -19,6 +20,7 @@ type Tab =
   | "Виджет"
   | "Расходы"
   | "Модели"
+  | "Состояние"
   | "Продажи"
   | "Планировки"
   | "Квартиры"
@@ -68,7 +70,8 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
       }
     })
   const tabs: Tab[] = ["Планировки", "Квартиры", "Импорт", "Ошибки", "Журнал"]
-  if (user.role === "admin") tabs.push("Продажи", "Виджет", "Расходы", "Модели", "Настройки")
+  if (user.role === "admin")
+    tabs.push("Продажи", "Виджет", "Расходы", "Модели", "Состояние", "Настройки")
   const list = data?.types.filter((t) =>
     [t.typeId, t.title, t.source].join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   )
@@ -263,6 +266,7 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
               )}
               {tab === "Расходы" && <Monthly run={run} />}
               {tab === "Модели" && <Models run={run} reload={reload} />}
+              {tab === "Состояние" && <Monitor run={run} />}
               {tab === "Настройки" && data.organization && (
                 <Provisioning
                   profile={data.organization}

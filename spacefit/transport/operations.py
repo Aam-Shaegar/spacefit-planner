@@ -1,5 +1,7 @@
 from fastapi import APIRouter
 
+from spacefit.domain.metrics import Monitor
+from spacefit.domain.model import Identifier
 from spacefit.domain.operations import (
     Event,
     EvidenceRecord,
@@ -17,6 +19,14 @@ from spacefit.transport.context import Services
 def operations_routes(services: Services) -> APIRouter:
     router = APIRouter(prefix="/api/v1/admin")
     operations = services.operations
+
+    @router.get("/monitor")
+    def dashboard(scope: Admin) -> Monitor:
+        return services.telemetry.dashboard(scope)
+
+    @router.post("/incidents/{identifier}/retry", status_code=204)
+    def retry(identifier: Identifier, scope: Admin) -> None:
+        services.telemetry.meter.retry(scope, identifier)
 
     @router.get("/models")
     def status(scope: Admin) -> RolloutStatus:

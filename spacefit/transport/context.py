@@ -11,6 +11,7 @@ from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Forbidden, Unauthenticated
 from spacefit.service.identity import IdentityService, authorize, privileged
+from spacefit.service.monitoring import Telemetry
 from spacefit.service.operations import Operations
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService
@@ -33,6 +34,7 @@ class Services:
     leads: LeadService
     payments: Payments
     operations: Operations
+    telemetry: Telemetry
 
 
 def session(request: Request) -> SessionInfo:
@@ -40,6 +42,7 @@ def session(request: Request) -> SessionInfo:
     widget = header.startswith("Widget ")
     token = header[7:] if widget else request.cookies.get("sf_session")
     info = request.app.state.services.identity.require(token)
+    request.state.org = info.org
     if bool(info.widget_complex) != widget:
         raise Unauthenticated("Неверная область сессии")
     if widget:

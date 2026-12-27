@@ -16,10 +16,11 @@ from spacefit.bootstrap import (
 )
 from spacefit.config import Settings
 from spacefit.domain.search import Job
-from spacefit.repository.db import Database
+from spacefit.repository.db import Database, uid
 from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.jobs import PgQueue
 from spacefit.repository.management import PgManagement
+from spacefit.repository.monitoring import PgMonitoring
 from spacefit.repository.operations import PgOperations
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.projects import PgProjects
@@ -33,6 +34,7 @@ from spacefit.service.visits import Delivery
 class Worker:
     def __init__(self, db: Database, settings: Settings):
         self.queue = PgQueue(db)
+        self.monitoring = PgMonitoring(db)
         self.operations = PgOperations(db)
         self.settings = settings
         self.search = search_worker(db)
@@ -120,22 +122,36 @@ class Worker:
         return True
 
     def serve(self, kinds: tuple[str, ...], stop: Event) -> None:
-        def loop(index: int) -> None:
+        process = uid()
+
+        def maintain() -> None:
             next_expiry = 0.0
-            next_protect = 0.0
             while not stop.is_set():
                 try:
-                    if index == 0 and "extract" in kinds and monotonic() >= next_protect:
-                        next_protect = monotonic() + 15
+                    self.monitoring.heartbeat(process, kinds, self.settings.workers)
+                    if "extract" in kinds:
                         self.operations.protect_pending()
-                    if index == 0 and "purge" in kinds and monotonic() >= next_expiry:
+                    if "purge" in kinds and monotonic() >= next_expiry:
                         self.projects.expire()
                         next_expiry = monotonic() + 60
+                        self.monitoring.prune()
+                except Exception as exc:
+                    logging.error("maintenance=%s", type(exc).__name__)
+                stop.wait(15)
+
+        def loop() -> None:
+            while not stop.is_set():
+                try:
                     if not self.once(kinds):
                         stop.wait(0.15)
                 except Exception as exc:
                     logging.error("queue=%s", type(exc).__name__)
                     stop.wait(2)
 
-        with ThreadPoolExecutor(max_workers=self.settings.workers) as pool:
-            list(pool.map(loop, range(self.settings.workers)))
+        with ThreadPoolExecutor(max_workers=self.settings.workers + 1) as pool:
+            tasks = [
+                pool.submit(maintain),
+                *(pool.submit(loop) for _ in range(self.settings.workers)),
+            ]
+            for task in tasks:
+                task.result()

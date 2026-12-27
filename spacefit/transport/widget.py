@@ -29,7 +29,9 @@ def widget_routes(s: Services) -> APIRouter:
     @router.post("/widget", status_code=201)
     def enter(body: WidgetRequest, request: Request) -> WidgetSession:
         s.accounts.throttle("widget/" + (request.client.host if request.client else "unknown"), 120)
-        return widgets.connect(body)
+        entry = widgets.connect(body)
+        request.state.org = entry.session.org
+        return entry
 
     @router.get("/identity")
     def current(user: User) -> SessionInfo:
