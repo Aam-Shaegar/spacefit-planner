@@ -116,11 +116,12 @@ def hook(client, path, key, body, offset=0):
 class Mailbox:
     def __init__(self):
         self.messages = []
+        self.subjects = []
 
     async def handle_DATA(self, server, session, envelope):
-        self.messages.append(
-            message_from_bytes(envelope.content, policy=policy.default).get_content()
-        )
+        message = message_from_bytes(envelope.content, policy=policy.default)
+        self.messages.append(message.get_content())
+        self.subjects.append(str(message["Subject"]))
         return "250 OK"
 
 

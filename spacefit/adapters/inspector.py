@@ -60,6 +60,16 @@ class ProcessInspector:
                 target.seek(0)
                 return target.read()
 
+    def logo(self, data: bytes) -> bytes:
+        if not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+            raise BadInput("image", "Выберите логотип PNG или JPEG")
+        try:
+            return self._invoke(data, 0, -2)
+        except BadInput as exc:
+            raise BadInput(
+                "image", "Проверьте логотип. Нужен статичный PNG или JPEG до 4 Мп."
+            ) from exc
+
     def vector_page(self, data: bytes, page: int) -> list | None:
         if not data.startswith(b"%PDF-"):
             return None

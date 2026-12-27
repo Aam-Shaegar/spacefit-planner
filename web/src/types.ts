@@ -67,7 +67,26 @@ export type Result = {
   clearanceMm: { nominal: number; lowerBound: number } | null
   violations: { code: string; message: string; objects: string[] }[]
 }
+export type CompanyBrand = {
+  title: string
+  subtitle: string
+  logo: string | null
+  website: string | null
+  phone: string | null
+  supportEmail: string | null
+  privacyUrl: string | null
+  termsUrl: string | null
+  timeZone: string
+}
+export type Site = {
+  org: string
+  brand: CompanyBrand
+  primary: string
+  city: string
+  widthMm: number
+}
 export type Snapshot = Result & {
+  site?: Site | null
   id: string
   plan: Plan
   furniture: Furniture
@@ -96,6 +115,7 @@ export type Progress = {
   results: Card[]
 }
 export type Session = {
+  site?: Site | null
   org: string
   name: string
   actor: string
@@ -151,12 +171,12 @@ export const names: Record<Status, string> = {
 }
 export const passage: Route = { from: "entrance", to: "balcony", widthMm: 800 }
 export const weights: Weights = { desks_near_window: 3, separate_desks: 0, free_center: 0 }
-export function draftOf(furniture: Furniture): Draft {
+export function draftOf(furniture: Furniture, site?: Site | null, embedded = false): Draft {
   return {
     furniture,
-    route: passage,
+    route: { ...passage, widthMm: site?.widthMm ?? passage.widthMm },
     preferences: weights,
-    filters: { city: "", maxPrice: null, rooms: null },
+    filters: { city: embedded ? "" : (site?.city ?? ""), maxPrice: null, rooms: null },
     planIds: [],
   }
 }

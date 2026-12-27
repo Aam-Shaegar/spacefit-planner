@@ -46,7 +46,7 @@ class AccountService:
         self.store.issue(info, token, email, keep_draft)
         self.mail.send(
             email,
-            "Вход в SpaceFit",
+            "Вход в " + (info.site.brand.title if info.site else "SpaceFit"),
             f"Откройте ссылку в течение 15 минут.\n\n{self.origin}/#login={token}\n\nЕсли вы не запрашивали вход, проигнорируйте это письмо.",
         )
 

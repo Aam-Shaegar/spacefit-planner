@@ -1,17 +1,38 @@
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from zoneinfo import ZoneInfo
 
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+from spacefit.domain.company import Brand
 from spacefit.domain.model import Status
 from spacefit.domain.views import Snapshot
 from spacefit.geometry.validator import footprints, sweep
 from spacefit.service.errors import Unavailable
+
+
+def readable(hex_color: str) -> str:
+    rgb = [int(hex_color[i : i + 2], 16) for i in (1, 3, 5)]
+
+    def linear(channel: int) -> float:
+        ratio = channel / 255
+        return ratio / 12.92 if ratio <= 0.04045 else float(((ratio + 0.055) / 1.055) ** 2.4)
+
+    while (
+        sum(
+            linear(value) * weight
+            for value, weight in zip(rgb, (0.2126, 0.7152, 0.0722), strict=True)
+        )
+        > 1.05 / 4.5 - 0.05
+    ):
+        rgb = [int(x * 0.96) for x in rgb]
+    return "#" + bytes(rgb).hex()
 
 
 class Report:
@@ -19,7 +40,7 @@ class Report:
         self.font = font
         self.lock = Lock()
 
-    def render(self, s: Snapshot) -> bytes:
+    def render(self, s: Snapshot, logo: bytes | None = None) -> bytes:
         with self.lock:
             if "SF" not in pdfmetrics.getRegisteredFontNames():
                 fonts = [
@@ -32,17 +53,19 @@ class Report:
                 if not path:
                     raise Unavailable("Укажите шрифт с кириллицей")
                 pdfmetrics.registerFont(TTFont("SF", path))
-            return self._render(s)
+            return self._render(s, logo)
 
-    def _render(self, s: Snapshot) -> bytes:
+    def _render(self, s: Snapshot, logo: bytes | None) -> bytes:
         stream = BytesIO()
         c = Canvas(stream, pagesize=A4, pageCompression=1)
-        c.setTitle("SpaceFit | План расстановки")
-        c.setAuthor("SpaceFit")
+        brand = s.site.brand if s.site else Brand()
+        date = s.created_at.astimezone(ZoneInfo(brand.time_zone))
+        c.setTitle(brand.title + " | План расстановки")
+        c.setAuthor(brand.title)
         page_w, page_h = A4
         dark = "#1E2335"
         muted = "#535E73"
-        purple = "#5841D7"
+        primary = readable(s.site.primary) if s.site else "#5841D7"
         green = "#087258"
 
         def text(
@@ -69,11 +92,16 @@ class Report:
             text(
                 38,
                 39,
-                f"SpaceFit    /    {s.created_at:%d.%m.%Y %H:%M %z}    /    версия {s.plan.id}",
+                f"{brand.title}    /    {date:%d.%m.%Y %H:%M %z}    /    версия {s.plan.id}",
                 8,
                 muted,
                 435,
             )
+            contact = "    /    ".join(
+                v for v in (brand.phone, brand.support_email, brand.website) if v
+            )
+            if contact:
+                text(38, 25, contact, 8, muted, 495)
             text(page_w - 62, 39, str(number), 9, muted)
 
         status = {
@@ -83,7 +111,17 @@ class Report:
             Status.UNRESOLVED: "Решение не найдено",
         }[s.status]
         accent = green if s.status == Status.VERIFIED and not s.stale else "#AA4A12"
-        text(38, page_h - 53, "SpaceFit", 21, purple)
+        if logo:
+            c.drawImage(
+                ImageReader(BytesIO(logo)),
+                38,
+                page_h - 61,
+                36,
+                36,
+                mask="auto",
+                preserveAspectRatio=True,
+            )
+        text(83 if logo else 38, page_h - 53, brand.title, 19, primary, 270 if logo else 315)
         text(373, page_h - 50, "ПЛАН РАССТАНОВКИ", 10, muted)
         text(38, page_h - 93, s.plan.title, 23)
         text(38, page_h - 119, ("Архивная версия   /   " if s.stale else "") + status, 13, accent)
@@ -134,9 +172,9 @@ class Report:
                         c.setDash(3, 2)
                         shape(list(zone.exterior.coords), "#F1EEFF", "#9185CC", 0.8)
                         c.setDash()
-                    shape(list(body.exterior.coords), "#DFD8FF", purple, 1)
+                    shape(list(body.exterior.coords), "#F1F4FA", primary, 1)
                     px, py = coords(body.centroid.x, body.centroid.y)
-                    text(px - 3, py - 4, str(index), 10, purple)
+                    text(px - 3, py - 4, str(index), 10, primary)
             c.setLineWidth(2)
             c.setStrokeColor(HexColor(accent))
             c.setDash(5, 3)
@@ -185,7 +223,7 @@ class Report:
                 footer(page)
                 c.showPage()
                 page += 1
-                text(38, 780, "Расстановка мебели  /  продолжение", 17, purple)
+                text(38, 780, "Расстановка мебели  /  продолжение", 17, primary)
                 y = 748
             pos = next((p for p in s.positions if p.item_id == item.id), None)
             text(38, y, f"{index}. {item.name}", 10, dark, 180)

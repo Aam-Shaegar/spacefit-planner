@@ -5,7 +5,13 @@ from fastapi import FastAPI
 from spacefit.domain.model import Value
 from spacefit.transport.context import WIDGET_ROUTES
 
-PUBLIC = {("post", "session"), ("post", "auth/verify"), ("post", "shared"), ("post", "widget")}
+PUBLIC = {
+    ("post", "session"),
+    ("post", "auth/verify"),
+    ("get", "brand/{org}/{digest}"),
+    ("post", "shared"),
+    ("post", "widget"),
+}
 PROJECT_ROUTES = {
     "furniture",
     "searches",

@@ -1,0 +1,99 @@
+.brand {
+  min-width: 0;
+  max-width: min(295px, 23vw);
+}
+.brand img,
+.business-mark {
+  flex: none;
+  object-fit: contain;
+}
+.wordmark {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.business-mark {
+  display: inline-grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  background: var(--accent);
+  color: white;
+  font-weight: 680;
+  letter-spacing: -0.5px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.company-links {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 13px;
+}
+.company-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 550;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.company-links a:hover {
+  text-decoration: underline;
+}
+.company-links svg {
+  width: 15px;
+  height: 15px;
+}
+.top nav,
+.top-end {
+  flex: none;
+}
+.top nav button {
+  white-space: nowrap;
+}
+@media (max-width: 1240px) and (min-width: 901px) {
+  .top {
+    gap: 22px;
+    padding: 0 20px;
+  }
+  .top nav {
+    gap: 17px;
+  }
+  .top-end {
+    gap: 9px;
+  }
+  .account span {
+    max-width: 115px;
+  }
+}
+@media (max-width: 900px) {
+  .brand {
+    max-width: 49vw;
+  }
+  .business-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 550px) {
+  .top-end .account:has(span:not(:empty)) {
+    max-width: 95px;
+  }
+  .top-end .staff-entry,
+  .top-end .account:has(svg):has(span[title]) {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 380px) {
+  .top:has(.staff-entry) .account > span {
+    display: none;
+  }
+  .top:has(.staff-entry) .top-end .account {
+    padding-inline: 6px;
+  }
+}

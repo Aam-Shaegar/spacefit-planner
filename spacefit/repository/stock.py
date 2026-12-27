@@ -68,6 +68,21 @@ def lock_org(conn: Connection, scope: Scope) -> None:
     staff(conn, scope)
 
 
+def validate_new(conn: Connection, org: str, item: StockRow) -> None:
+    if conn.execute("SELECT id FROM units WHERE org=%s AND id=%s", (org, item.unit_id)).fetchone():
+        raise BadInput("unitId", "Квартира с таким кодом уже есть. Выберите другой код.")
+    complex_row = conn.execute(
+        "SELECT name,city FROM complexes WHERE org=%s AND id=%s", (org, item.complex_id)
+    ).fetchone()
+    if complex_row and (complex_row["name"], complex_row["city"]) != (item.complex, item.city):
+        raise BadInput("complexId", "Код уже используется для другого жилого комплекса.")
+    building = conn.execute(
+        "SELECT name,complex_id FROM buildings WHERE org=%s AND id=%s", (org, item.building_id)
+    ).fetchone()
+    if building and (building["name"], building["complex_id"]) != (item.building, item.complex_id):
+        raise BadInput("buildingId", "Код уже используется для другого корпуса.")
+
+
 def upsert(conn: Connection, org: str, item: StockRow, previous_at: datetime | None) -> str:
     current = conn.execute(
         """SELECT source,event_at FROM units WHERE org=%s AND id=%s FOR UPDATE""",
@@ -198,6 +213,8 @@ class PgStock:
         rows: list[tuple[int, StockRow]],
         job: Job | None = None,
         previous_at: datetime | None = None,
+        *,
+        create_only: bool = False,
     ) -> Applied:
         with self.db.transaction() as conn:
             if job:
@@ -213,7 +230,13 @@ class PgStock:
             changed, late = 0, 0
             errors = []
             for number, item in rows:
+                if create_only:
+                    validate_new(conn, scope.org, item)
                 outcome = upsert(conn, scope.org, item, previous_at)
+                if create_only and outcome != "applied":
+                    raise BadInput(
+                        "source", "Эти коды принадлежат другому источнику. Укажите новые коды."
+                    )
                 if outcome == "applied":
                     changed += 1
                 elif outcome == "late":

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import Field
 
 from spacefit.domain.catalog import Role
+from spacefit.domain.company import PublicSite
 from spacefit.domain.model import (
     FurnitureRevision,
     Identifier,
@@ -26,6 +27,7 @@ class ProjectInfo(Value):
 
 
 class SessionInfo(Value):
+    site: PublicSite | None = None
     actor: Identifier
     org: Identifier
     name: str
@@ -70,6 +72,7 @@ class Progress(Value):
 
 
 class Snapshot(Layout):
+    site: PublicSite | None = None
     id: Identifier
     versions: Versions
     plan: PlanRevision

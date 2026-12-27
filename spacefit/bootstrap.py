@@ -25,6 +25,7 @@ from spacefit.repository.assets import PgAssets
 from spacefit.repository.billing import PgBilling
 from spacefit.repository.catalog import PgCatalog
 from spacefit.repository.collaboration import PgCollaboration
+from spacefit.repository.company import PgCompanies
 from spacefit.repository.db import Database
 from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.handoff import PgHandoffs
@@ -41,6 +42,7 @@ from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
 from spacefit.service.billing import Payments
 from spacefit.service.catalog import CatalogSync
+from spacefit.service.company import CompanyService
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import Forbidden
 from spacefit.service.identity import IdentityService
@@ -110,26 +112,38 @@ def application(db: Database, settings: Settings) -> FastAPI:
         artifact=env.get("SPACEFIT_ML_CANDIDATE_SHA256") or None,
         development=settings.environment == "development",
     )
+    leads = lead_service(db, settings, mail)
+    payment_profiles = Profiles(
+        env.get("SPACEFIT_PAYMENT_PROFILES", "[]"),
+        settings.environment == "development",
+        payment=True,
+    )
     services = Services(
+        company=CompanyService(
+            PgCompanies(db),
+            ProcessInspector(),
+            leads.profiles,
+            payment_profiles,
+            storage=store is not None,
+            email=bool(mail.host),
+            recognition=bool(runtime.baseline),
+            development=runtime.development,
+            origin=settings.origin,
+        ),
         handoffs=PgHandoffs(db),
         operations=Operations(PgOperations(db), runtime),
         telemetry=Telemetry(PgMonitoring(db)),
         payments=Payments(
             PgBilling(db),
-            Profiles(
-                env.get("SPACEFIT_PAYMENT_PROFILES", "[]"),
-                settings.environment == "development",
-                payment=True,
-            ),
+            payment_profiles,
             PaymentClient(),
             settings.origin,
         ),
         widgets=Widgets(PgWidgets(db)),
-        leads=lead_service(db, settings, mail),
+        leads=leads,
         catalog=CatalogSync(
             PgManagement(db),
             PgPlanRepository(db),
-            settings.environment == "development",
             TypeAdapter(tuple[Feed, ...]).validate_json(env.get("SPACEFIT_STOCK_FEEDS", "[]")),
         ),
         drawings=DrawingImport(PgDrawings(db), store, ProcessInspector()) if store else None,

@@ -1,8 +1,8 @@
 import { useState } from "react"
-import { Download, FileArchive, FileSpreadsheet } from "lucide-react"
+import { Download, FileArchive, FileSpreadsheet, Plus } from "lucide-react"
 import template from "../../examples/stock.csv?raw"
 import { api, download, waitJob } from "./api"
-import { date, price, type Started } from "./types"
+import { date, price, uuid, type Started } from "./types"
 import type { Batch, Board, Change, Issue, Listing, Report } from "./catalogTypes"
 
 const labels: Record<string, string> = {
@@ -244,7 +244,138 @@ export function CatalogueImport({ data, apply }: Props) {
   )
 }
 
+function NewUnitForm({ data, apply, close }: Props & { close: () => void }) {
+  const existing = data.units.filter((item) => item.source === "manual")
+  const [values, set] = useState({
+    complex: "",
+    complexId: "",
+    building: "",
+    buildingId: "",
+    typeId: "",
+    unitId: "",
+    city: "",
+  })
+  const change = (patch: Partial<typeof values>) => set({ ...values, ...patch })
+  const field = (key: keyof typeof values, label: string, code = false) => (
+    <label>
+      {label}
+      <input
+        required={!code}
+        maxLength={code ? 80 : 128}
+        pattern={code ? "[A-Za-z0-9_\\-]{1,80}" : undefined}
+        value={values[key]}
+        onChange={(event) => change({ [key]: event.target.value })}
+        placeholder={code ? "Создать код" : undefined}
+      />
+    </label>
+  )
+  return (
+    <form
+      className="staff-box"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        const code = (prefix: string, value: string) => value || prefix + "-" + uuid().slice(0, 10)
+        const row = {
+          ...values,
+          complexId: code("c", values.complexId),
+          buildingId: code("b", values.buildingId),
+          typeId: code("p", values.typeId),
+          unitId: code("u", values.unitId),
+          floor: Number(form.get("floor")),
+          rooms: Number(form.get("rooms")),
+          price: Number(form.get("price")),
+          status: form.get("status"),
+        }
+        apply(async () => {
+          await api("/admin/units", "POST", row)
+          close()
+          return (
+            "Квартира " +
+            row.unitId +
+            " добавлена. Проверьте тип " +
+            row.typeId +
+            " в разделе «Планировки»."
+          )
+        })
+      }}
+    >
+      <h3>Новая квартира</h3>
+      {!!existing.length && (
+        <label>
+          Взять за основу
+          <select
+            value=""
+            onChange={(event) => {
+              const found = existing.find((item) => item.id === event.target.value)
+              if (found)
+                change({
+                  city: found.city,
+                  building: found.building,
+                  buildingId: found.buildingId,
+                  complex: found.complex,
+                  complexId: found.complexId,
+                  typeId: found.typeId,
+                })
+            }}
+          >
+            <option value="">Выберите похожую квартиру</option>
+            {existing.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.complex} · {row.building} · {row.typeId} · {row.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="staff-columns">
+        {field("city", "Город")}
+        {field("complex", "Жилой комплекс")}
+        {field("building", "Корпус")}
+        <label>
+          Цена квартиры, ₽<input name="price" type="number" min={1} max={1e12} step={1} required />
+        </label>
+        <label>
+          Этаж
+          <input name="floor" type="number" min={-10} max={300} step={1} required />
+        </label>
+        <label>
+          Комнат · 0 для студии
+          <input name="rooms" type="number" min={0} max={20} step={1} required />
+        </label>
+        <label>
+          Наличие
+          <select name="status" required>
+            {["available", "reserved", "sold"].map((key) => (
+              <option key={key} value={key}>
+                {labels[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {field("unitId", "Код квартиры", true)}
+      </div>
+      <p>
+        Оставьте коды пустыми, и мы создадим их. Для повторного использования укажите те же коды из
+        латинских букв, цифр, дефисов и подчёркиваний.
+      </p>
+      <div className="tariff-fields">
+        {field("complexId", "Код ЖК", true)}
+        {field("buildingId", "Код корпуса", true)}
+        {field("typeId", "Тип плана", true)}
+      </div>
+      <div className="pair">
+        <button type="button" className="secondary" onClick={close}>
+          Отмена
+        </button>
+        <button className="primary">Создать квартиру</button>
+      </div>
+    </form>
+  )
+}
+
 export function Inventory({ data, apply }: Props) {
+  const [adding, add] = useState(!data.units.length)
   const [filter, search] = useState("")
   const [source, pick] = useState("")
   const [units, enter] = useState("")
@@ -258,50 +389,73 @@ export function Inventory({ data, apply }: Props) {
   const [current, edit] = useState<Listing>()
   return (
     <>
-      <details>
-        <summary>Сверить остатки по источнику</summary>
-        <form
-          className="form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            apply(async () => {
-              const available = units.split(/[\s,]+/).filter(Boolean)
-              if (!available.length) throw Error("Добавьте коды квартир")
-              await api("/admin/inventory", "POST", {
-                source,
-                available,
-                asOf: new Date().toISOString(),
-              })
-              enter("")
-              return "Сверка запланирована на 01:00 UTC. Статус на вкладке «Импорт»."
-            })
+      {adding ? (
+        <NewUnitForm
+          data={data}
+          apply={apply}
+          close={() => {
+            add(false)
+            search("")
+          }}
+        />
+      ) : (
+        <button
+          className="secondary"
+          onClick={() => {
+            edit(undefined)
+            add(true)
           }}
         >
-          <label>
-            Источник
-            <select required value={source} onChange={(e) => pick(e.target.value)}>
-              <option value="">Выберите источник</option>
-              {sources.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Все свободные квартиры на текущий момент
-            <textarea
-              placeholder="a12, a24"
-              value={units}
-              onChange={(e) => enter(e.target.value)}
-              required
-            />
-          </label>
-          <label className="check">
-            <input type="checkbox" required />
-            Список полный. Отсутствующие свободные квартиры будут сняты с показа.
-          </label>
-          <button className="secondary">Запланировать сверку</button>
-        </form>
-      </details>
+          <Plus size={16} />
+          Добавить квартиру
+        </button>
+      )}
+      {!!data.units.length && (
+        <details>
+          <summary>Сверить остатки по источнику</summary>
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              apply(async () => {
+                const available = units.split(/[\s,]+/).filter(Boolean)
+                if (!available.length) throw Error("Добавьте коды квартир")
+                await api("/admin/inventory", "POST", {
+                  source,
+                  available,
+                  asOf: new Date().toISOString(),
+                })
+                enter("")
+                return "Сверка запланирована на 01:00 UTC. Статус на вкладке «Импорт»."
+              })
+            }}
+          >
+            <label>
+              Источник
+              <select required value={source} onChange={(e) => pick(e.target.value)}>
+                <option value="">Выберите источник</option>
+                {sources.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Все свободные квартиры на текущий момент
+              <textarea
+                placeholder="a12, a24"
+                value={units}
+                onChange={(e) => enter(e.target.value)}
+                required
+              />
+            </label>
+            <label className="check">
+              <input type="checkbox" required />
+              Список полный. Отсутствующие свободные квартиры будут сняты с показа.
+            </label>
+            <button className="secondary">Запланировать сверку</button>
+          </form>
+        </details>
+      )}
       <input
         aria-label="Найти квартиру"
         type="search"
@@ -386,7 +540,14 @@ export function Inventory({ data, apply }: Props) {
             <span>{date(row.eventAt)}</span>
           </div>
           <strong>{price(row.price)}</strong>
-          <button className="link" aria-label={"Изменить " + row.id} onClick={() => edit(row)}>
+          <button
+            className="link"
+            aria-label={"Изменить " + row.id}
+            onClick={() => {
+              add(false)
+              edit(row)
+            }}
+          >
             Изменить
           </button>
         </div>

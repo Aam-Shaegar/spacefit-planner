@@ -161,6 +161,46 @@
         "title": "Annotation",
         "type": "object"
       },
+      "Appearance": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/Brand"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/SearchDefaults"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 1398104,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "brand",
+          "theme",
+          "defaults"
+        ],
+        "title": "Appearance",
+        "type": "object"
+      },
       "Applied": {
         "additionalProperties": false,
         "properties": {
@@ -618,6 +658,105 @@
         "title": "Board",
         "type": "object"
       },
+      "Brand": {
+        "additionalProperties": false,
+        "properties": {
+          "logo": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "pattern": "^\\+?[0-9][0-9 ()-]{4,29}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "privacyUrl": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacyurl"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "supportEmail": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supportemail"
+          },
+          "termsUrl": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termsurl"
+          },
+          "timeZone": {
+            "default": "UTC",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "title": {
+            "default": "SpaceFit",
+            "maxLength": 48,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "title": "Brand",
+        "type": "object"
+      },
       "Calibration": {
         "additionalProperties": false,
         "properties": {
@@ -733,6 +872,38 @@
           "rows"
         ],
         "title": "ChangeSet",
+        "type": "object"
+      },
+      "ChangeSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedVersion": {
+            "minimum": 0.0,
+            "title": "Expectedversion",
+            "type": "integer"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 1398104,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/CompanyProfile"
+          }
+        },
+        "required": [
+          "profile",
+          "expectedVersion"
+        ],
+        "title": "ChangeSettings",
         "type": "object"
       },
       "ChannelStatus": {
@@ -895,6 +1066,23 @@
         "title": "Comment",
         "type": "object"
       },
+      "CompanyProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "experience": {
+            "$ref": "#/components/schemas/Experience"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/Organization"
+          }
+        },
+        "required": [
+          "organization",
+          "experience"
+        ],
+        "title": "CompanyProfile",
+        "type": "object"
+      },
       "Complex": {
         "additionalProperties": false,
         "properties": {
@@ -928,6 +1116,35 @@
           "units"
         ],
         "title": "Complex",
+        "type": "object"
+      },
+      "Configuration": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/CompanyProfile"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "version"
+        ],
+        "title": "Configuration",
         "type": "object"
       },
       "Contact": {
@@ -1592,6 +1809,28 @@
           "heightPx"
         ],
         "title": "Example",
+        "type": "object"
+      },
+      "Experience": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/Brand",
+            "default": {
+              "subtitle": "",
+              "timeZone": "UTC",
+              "title": "SpaceFit"
+            }
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/SearchDefaults",
+            "default": {
+              "city": "",
+              "widthMm": 800
+            }
+          }
+        },
+        "title": "Experience",
         "type": "object"
       },
       "ExtractRequest": {
@@ -2937,6 +3176,91 @@
         "title": "Monitor",
         "type": "object"
       },
+      "NewUnit": {
+        "additionalProperties": false,
+        "properties": {
+          "building": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Building",
+            "type": "string"
+          },
+          "buildingId": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Buildingid",
+            "type": "string"
+          },
+          "city": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "City",
+            "type": "string"
+          },
+          "complex": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Complex",
+            "type": "string"
+          },
+          "complexId": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Complexid",
+            "type": "string"
+          },
+          "floor": {
+            "maximum": 300.0,
+            "minimum": -10.0,
+            "title": "Floor",
+            "type": "integer"
+          },
+          "price": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000000.0,
+            "title": "Price",
+            "type": "integer"
+          },
+          "rooms": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Rooms",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "reserved",
+              "sold"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "typeId": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Typeid",
+            "type": "string"
+          },
+          "unitId": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Unitid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "complexId",
+          "complex",
+          "city",
+          "buildingId",
+          "building",
+          "unitId",
+          "typeId",
+          "rooms",
+          "floor",
+          "price",
+          "status"
+        ],
+        "title": "NewUnit",
+        "type": "object"
+      },
       "Note": {
         "additionalProperties": false,
         "properties": {
@@ -3699,6 +4023,37 @@
         "title": "Preview",
         "type": "object"
       },
+      "PreviousSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "replacedAt": {
+            "format": "date-time",
+            "title": "Replacedat",
+            "type": "string"
+          },
+          "replacedBy": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Replacedby",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "title",
+          "replacedAt",
+          "replacedBy"
+        ],
+        "title": "PreviousSettings",
+        "type": "object"
+      },
       "ProblemRow": {
         "additionalProperties": false,
         "properties": {
@@ -3899,6 +4254,40 @@
           "code"
         ],
         "title": "Proof",
+        "type": "object"
+      },
+      "PublicSite": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/Brand"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "org": {
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Org",
+            "type": "string"
+          },
+          "primary": {
+            "title": "Primary",
+            "type": "string"
+          },
+          "widthMm": {
+            "title": "Widthmm",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org",
+          "brand",
+          "primary",
+          "widthMm",
+          "city"
+        ],
+        "title": "PublicSite",
         "type": "object"
       },
       "Publication": {
@@ -4996,6 +5385,42 @@
         "title": "SearchCard",
         "type": "object"
       },
+      "SearchDefaults": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "default": "",
+            "maxLength": 128,
+            "title": "City",
+            "type": "string"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StarterItem"
+                },
+                "maxItems": 24,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "widthMm": {
+            "default": 800,
+            "maximum": 5000.0,
+            "minimum": 100.0,
+            "title": "Widthmm",
+            "type": "integer"
+          }
+        },
+        "title": "SearchDefaults",
+        "type": "object"
+      },
       "SearchQuery": {
         "additionalProperties": false,
         "properties": {
@@ -5216,6 +5641,16 @@
             ],
             "title": "Role"
           },
+          "site": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicSite"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "theme": {
             "additionalProperties": true,
             "default": {},
@@ -5258,6 +5693,101 @@
           "projects"
         ],
         "title": "SessionInfo",
+        "type": "object"
+      },
+      "Setup": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "complexes": {
+            "title": "Complexes",
+            "type": "integer"
+          },
+          "crm": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            "title": "Crm",
+            "type": "array"
+          },
+          "development": {
+            "title": "Development",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/PreviousSettings"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "payment": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "type": "string"
+            },
+            "title": "Payment",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/CompanyProfile"
+          },
+          "published": {
+            "title": "Published",
+            "type": "integer"
+          },
+          "recognition": {
+            "title": "Recognition",
+            "type": "boolean"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "storage": {
+            "title": "Storage",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "version",
+          "history",
+          "published",
+          "available",
+          "complexes",
+          "stale",
+          "crm",
+          "payment",
+          "storage",
+          "email",
+          "recognition",
+          "development"
+        ],
+        "title": "Setup",
         "type": "object"
       },
       "ShareInfo": {
@@ -5389,6 +5919,16 @@
             "pattern": "^[a-zA-Z0-9_-]{1,80}$",
             "title": "Searchid",
             "type": "string"
+          },
+          "site": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicSite"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "stale": {
             "title": "Stale",
@@ -5536,6 +6076,63 @@
           "id"
         ],
         "title": "Started",
+        "type": "object"
+      },
+      "StarterItem": {
+        "additionalProperties": false,
+        "properties": {
+          "depthMm": {
+            "maximum": 100000.0,
+            "minimum": 10.0,
+            "title": "Depthmm",
+            "type": "integer"
+          },
+          "frontMm": {
+            "default": 0,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Frontmm",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "sofa",
+              "desk",
+              "bed",
+              "closet",
+              "table",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "marginMm": {
+            "default": 50,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Marginmm",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "widthMm": {
+            "maximum": 100000.0,
+            "minimum": 10.0,
+            "title": "Widthmm",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "widthMm",
+          "depthMm"
+        ],
+        "title": "StarterItem",
         "type": "object"
       },
       "Statement": {
@@ -6663,7 +7260,7 @@
   },
   "info": {
     "title": "SpaceFit",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6923,6 +7520,49 @@
           }
         ],
         "summary": "Page"
+      }
+    },
+    "/api/v1/admin/appearance": {
+      "post": {
+        "operationId": "preview_api_v1_admin_appearance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Appearance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Preview"
       }
     },
     "/api/v1/admin/billing": {
@@ -7949,6 +8589,126 @@
         "summary": "Stop"
       }
     },
+    "/api/v1/admin/setup": {
+      "get": {
+        "operationId": "setup_api_v1_admin_setup_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Setup"
+      },
+      "put": {
+        "operationId": "update_setup_api_v1_admin_setup_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Update Setup"
+      }
+    },
+    "/api/v1/admin/setup/{version}": {
+      "get": {
+        "operationId": "previous_setup_api_v1_admin_setup__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Previous Setup"
+      }
+    },
     "/api/v1/admin/trials": {
       "get": {
         "operationId": "dashboard_api_v1_admin_trials_get",
@@ -8152,6 +8912,49 @@
           }
         ],
         "summary": "Stop"
+      }
+    },
+    "/api/v1/admin/units": {
+      "post": {
+        "operationId": "create_unit_api_v1_admin_units_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewUnit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Applied"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "Create Unit"
       }
     },
     "/api/v1/assets": {
@@ -8447,6 +9250,57 @@
           }
         ],
         "summary": "Balance"
+      }
+    },
+    "/api/v1/brand/{org}/{digest}": {
+      "get": {
+        "operationId": "company_logo_api_v1_brand__org___digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+              "title": "Org",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "summary": "Company Logo"
       }
     },
     "/api/v1/choices": {

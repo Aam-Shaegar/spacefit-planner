@@ -194,23 +194,6 @@ class PgManagement(PgStock):
                 raise Missing("Задача уже закрыта или недоступна")
             audit(conn, scope, "issue.resolve" if resolve else "issue.assign", issue)
 
-    def configure(self, scope: Scope, data: Organization) -> None:
-        with self.db.transaction() as conn:
-            lock_org(conn, scope)
-            staff(conn, scope, ("admin",))
-            conn.execute(
-                """UPDATE organizations SET name=%s,domains=%s,theme=%s,tariff=%s,channels=%s WHERE id=%s""",
-                (
-                    data.name,
-                    list(data.domains),
-                    json_value(data.theme),
-                    json_value(data.tariff),
-                    json_value(data.channels),
-                    scope.org,
-                ),
-            )
-            audit(conn, scope, "tenant.configure", scope.org)
-
     def change_access(self, scope: Scope, data: AccessChange) -> str:
         with self.db.transaction() as conn:
             return grant(conn, scope.org, data.email, data.role, scope)

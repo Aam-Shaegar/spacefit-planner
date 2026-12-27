@@ -61,10 +61,11 @@ class ProjectService:
         if not info.email:
             raise Forbidden("Чтобы пригласить участника, войдите по почте")
         self.repo.invite(scope, invitation)
+        brand = info.site.brand.title if info.site else "SpaceFit"
         self.mail.send(
             invitation.email,
-            "Приглашение в проект SpaceFit",
-            f"Вас пригласили в проект SpaceFit. Войдите по этому адресу в течение 7 дней.\n\n{self.origin}/?org={info.org}",
+            f"Приглашение в проект {brand}",
+            f"Вас пригласили в проект {brand}. Войдите по этому адресу в течение 7 дней.\n\n{self.origin}/?org={info.org}",
         )
 
     def append(self, scope: Scope, edit: PlanEdit) -> Started:

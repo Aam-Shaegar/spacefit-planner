@@ -23,6 +23,7 @@ from spacefit.service.errors import (
 from spacefit.service.identity import authorize
 from spacefit.transport.billing import billing_routes
 from spacefit.transport.catalog import catalog_routes, stock_routes
+from spacefit.transport.company import company_routes
 from spacefit.transport.context import Services, editable, project, session
 from spacefit.transport.contract import Failure, SpaceFitAPI
 from spacefit.transport.operations import operations_routes
@@ -61,7 +62,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
         },
         title="SpaceFit",
-        version="1.7.0",
+        version="1.8.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
@@ -197,6 +198,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         return services.searches.layout(scope, identifier)
 
     app.include_router(routes(services))
+    app.include_router(company_routes(services))
     app.include_router(operations_routes(services))
     app.include_router(widget_routes(services))
     app.include_router(visit_routes(services))

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from hashlib import sha256
 
+from spacefit.domain.company import Experience, PublicSite
 from spacefit.domain.search import Scope
 from spacefit.domain.views import ProjectInfo, SessionInfo
 from spacefit.example import home
@@ -26,7 +27,13 @@ def create_project(
     conn.execute(
         "INSERT INTO project_access(org,project,actor,role) VALUES(%s,%s,%s,'owner')", args
     )
-    starter = home()
+    organization = conn.execute(
+        "SELECT experience,settings_version FROM organizations WHERE id=%s", (org,)
+    ).fetchone()
+    if not organization:
+        raise Missing("Организация не найдена")
+    defaults = Experience.model_validate(organization["experience"]).defaults
+    starter = defaults.kit(organization["settings_version"]) or home()
     conn.execute(
         "INSERT INTO furniture(org,project,author,id,body) VALUES(%s,%s,%s,%s,%s)",
         (*args, starter.id, json_value(starter)),
@@ -39,7 +46,7 @@ def session_info(conn: Connection, token: str) -> SessionInfo | None:
     row = conn.execute(
         """SELECT s.actor,s.org,s.elevated_until,s.widget_complex,p.email,r.role,o.name,s.participant,
         CASE WHEN s.widget_complex IS NOT NULL THEN coalesce(v.variant,'widget') END AS variant,
-        o.theme,o.catalog_revision FROM sessions s JOIN people p ON p.id=s.actor
+        o.theme,o.experience,o.catalog_revision FROM sessions s JOIN people p ON p.id=s.actor
         JOIN organizations o ON o.id=s.org
         LEFT JOIN org_roles r ON r.org=s.org AND r.actor=s.actor
         LEFT JOIN participants v ON (s.org,s.participant)=(v.org,v.id)
@@ -58,8 +65,10 @@ def session_info(conn: Connection, token: str) -> SessionInfo | None:
         (row["actor"], row["org"]),
     ).fetchall()
     until = row.pop("elevated_until")
+    site = PublicSite.build(row["org"], row["theme"], row.pop("experience"))
     return SessionInfo(
         **row,
+        site=site,
         credits=available(conn, Scope(org=row["org"], actor=row["actor"], project="account"))[0]
         if row["email"]
         else 0,

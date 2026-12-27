@@ -49,7 +49,7 @@ import { PlanImport } from "./PlanImport"
 import { useSource } from "./Source"
 import { Staff } from "./Staff"
 import { ApproveComparison, type Approval, type Quote } from "./Payments"
-import { readableAccent } from "./theme"
+import { CompanyLinks, Wordmark, useIdentity } from "./Brand"
 import { Visit, Visits, Ordinary } from "./Visits"
 import { announce, embedded, frameSession, tabStore, draftStore } from "./frame"
 
@@ -92,6 +92,9 @@ function App() {
   const [progress, setProgress] = useState<Progress | null>(null)
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({})
   const [active, setActive] = useState<Snapshot | null>(null)
+  const site = shareToken ? active?.site : info?.site
+  useIdentity(site)
+  const brand = site?.brand
   const [compare, setCompare] = useState<Snapshot | null>(null)
   const [selected, setSelected] = useState("")
   const [modal, open] = useState<Dialog>(null)
@@ -415,12 +418,10 @@ function App() {
     const frame = await frameSession()
     if (frame) {
       user = frame.session
-      if (user.theme.primary)
-        document.documentElement.style.setProperty("--accent", readableAccent(user.theme.primary))
     } else if (loginToken && !info) {
       history.replaceState(null, "", location.pathname + location.search)
       user = await api<Session>("/auth/verify", "POST", { token: loginToken })
-      notify("Вы вошли в SpaceFit")
+      notify("Вы вошли в " + (user.site?.brand.title || "SpaceFit"))
     } else user = await api<Session>(sessionUrl, "POST")
     if (!user.projects.length) {
       await api("/projects", "POST", { name: "Мой проект" })
@@ -461,7 +462,7 @@ function App() {
       work.layouts.find((l) => l.id === viewId) ||
       work.layouts.find((l) => l.searchId === work.layouts[0]?.searchId && l.status === "verified") ||
       work.layouts[0]
-    const start = draftOf(work.furniture[0])
+    const start = draftOf(work.furniture[0], user.site, embedded)
     if (recent) await readView(recent.id, projectId)
     else {
       setDraft(start)
@@ -539,7 +540,10 @@ function App() {
       const job = await api<Job>("/layouts/" + active.id + "/exports", "POST", undefined, project)
       await waitJob(job.id, project)
       const blob = await api<Blob>("/exports/" + job.id, "GET", undefined, project)
-      download(blob, "SpaceFit-" + active.plan.id + ".pdf")
+      download(
+        blob,
+        (brand?.title || "SpaceFit").replace(/[^\p{L}\p{N}_-]+/gu, "-") + "-" + active.plan.id + ".pdf",
+      )
       notify("Отчёт PDF готов")
     } catch (error) {
       showError(error)
@@ -559,10 +563,7 @@ function App() {
   }
   const top = (
     <header className="top">
-      <a className="brand" href={embedded ? undefined : "/"} aria-label="SpaceFit, главная">
-        <img src="/mark.svg" alt="" width="34" height="34" />
-        SpaceFit
-      </a>
+      <Wordmark site={site} embedded={embedded} />
       {!shareToken && !embedded && (
         <>
           <nav>
@@ -615,7 +616,9 @@ function App() {
       )}
       {embedded && (
         <>
-          <span className="widget-title">{info?.name}</span>
+          <span className="widget-title">
+            {brand?.subtitle || (info?.name !== brand?.title && info?.name)}
+          </span>
           <div className="top-end">
             <IconButton label="Мои просмотры" onClick={() => open("visits")}>
               <CalendarDays />
@@ -671,6 +674,7 @@ function App() {
               <p key={v.message}>{v.message}</p>
             ))}
             <Notice />
+            <CompanyLinks brand={brand} />
           </div>
         </main>
       </>
@@ -796,12 +800,37 @@ function App() {
                 ) : (
                   <div className="empty">
                     <Box />
-                    <h3>План не выбран</h3>
-                    <p>Измените фильтры, запустите поиск или добавьте свой чертёж.</p>
-                    <button className="secondary" onClick={() => void run()}>
-                      <RotateCw size={17} />
-                      Повторить
-                    </button>
+                    <h3>
+                      {progress?.state === "complete" && !progress.total
+                        ? "Нет планировок по выбранным условиям"
+                        : "План не выбран"}
+                    </h3>
+                    <p>
+                      {brand?.subtitle ||
+                        (embedded
+                          ? "Измените условия или проверьте доступность квартир позже."
+                          : "Измените условия поиска или проверьте собственную планировку.")}
+                    </p>
+                    {info.role === "admin" &&
+                    !workspace.layouts.length &&
+                    !progress?.total &&
+                    !embedded ? (
+                      <button className="primary" onClick={() => open("staff")}>
+                        <Building2 size={17} />
+                        Настроить каталог
+                      </button>
+                    ) : !embedded && !viewer ? (
+                      <button className="primary" onClick={() => open("upload")}>
+                        <PencilRuler size={17} />
+                        Добавить свою планировку
+                      </button>
+                    ) : (
+                      <button className="secondary" onClick={() => void run()}>
+                        <RotateCw size={17} />
+                        Повторить
+                      </button>
+                    )}
+                    <CompanyLinks brand={brand} />
                   </div>
                 )}
               </div>
@@ -1025,10 +1054,14 @@ function App() {
       )}
       {(modal === "help" || modal === "limitations") && (
         <Modal
-          title={modal === "help" ? "Как пользоваться SpaceFit" : "Границы расчёта"}
+          title={
+            modal === "help" ? "Как пользоваться " + (brand?.title || "SpaceFit") : "Границы расчёта"
+          }
           onClose={close}
         >
           <div className="form">
+            {brand?.subtitle && <strong>{brand.subtitle}</strong>}
+            <CompanyLinks brand={brand} />
             <p>
               Выберите предмет, введите размеры в сантиметрах и задайте минимальную ширину прохода.
               Штриховка перед столом резервирует место для стула.

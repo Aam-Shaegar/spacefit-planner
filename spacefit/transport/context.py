@@ -8,6 +8,7 @@ from spacefit.service.access import AccountService
 from spacefit.service.assets import AssetService
 from spacefit.service.billing import Payments
 from spacefit.service.catalog import CatalogSync
+from spacefit.service.company import CompanyService
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Forbidden, Unauthenticated
 from spacefit.service.handoff import Permissions
@@ -39,6 +40,7 @@ WIDGET_ROUTES = frozenset(
 
 @dataclass(frozen=True)
 class Services:
+    company: CompanyService
     identity: IdentityService
     searches: SearchService
     projects: ProjectService

@@ -1,12 +1,30 @@
-import { useEffect, useState } from "react"
-import { ChevronRight, FilePlus2, PenLine, RefreshCw } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import {
+  ChevronRight,
+  FilePlus2,
+  PenLine,
+  RefreshCw,
+  LayoutDashboard,
+  Map,
+  Building2,
+  FileInput,
+  ListChecks,
+  History,
+  CalendarClock,
+  AppWindow,
+  ChartNoAxesCombined,
+  ScanLine,
+  Activity,
+  Users,
+  Settings2,
+} from "lucide-react"
 import { api } from "./api"
 import { Modal } from "./ui"
 import { PlanImport } from "./PlanImport"
 import { PlanEditor } from "./PlanEditor"
 import { useSource, type Underlay } from "./Source"
 import type { PanelProps } from "./Staff"
-import type { Board, Change, TypeInfo } from "./catalogTypes"
+import type { Board, Change, Setup, TypeInfo } from "./catalogTypes"
 import { date, type Plan, type Session } from "./types"
 import { Pilot } from "./Pilot"
 import { Monthly } from "./Billing"
@@ -16,7 +34,13 @@ import { SalesList } from "./Visits"
 import { Provisioning } from "./Provisioning"
 import { CatalogueImport, Inventory } from "./Inventory"
 
-type Tab =
+import { CompanyEditor } from "./CompanyEditor"
+import { CompanyStart } from "./CompanyStart"
+import "./company.css"
+
+export type Tab =
+  | "Обзор"
+  | "Сотрудники"
   | "Виджет"
   | "Расходы"
   | "Модели"
@@ -28,19 +52,60 @@ type Tab =
   | "Ошибки"
   | "Журнал"
   | "Настройки"
+const icons = {
+  Обзор: LayoutDashboard,
+  Планировки: Map,
+  Квартиры: Building2,
+  Импорт: FileInput,
+  Ошибки: ListChecks,
+  Журнал: History,
+  Продажи: CalendarClock,
+  Виджет: AppWindow,
+  Расходы: ChartNoAxesCombined,
+  Модели: ScanLine,
+  Состояние: Activity,
+  Сотрудники: Users,
+  Настройки: Settings2,
+}
 type View = { type: TypeInfo; plan?: Plan; source?: Underlay }
 
-export function Catalog({ user, run, busy, feedback, update, close }: PanelProps) {
+export function Catalog({ user, run, busy, feedback, update, close, clearFeedback }: PanelProps) {
   const [data, store] = useState<Board>()
-  const [tab, go] = useState<Tab>("Планировки")
+  const [tab, select] = useState<Tab>()
+  const [setup, configure] = useState<Setup>()
+  const [reset, clear] = useState(0)
+  const dirty = useRef(false)
+  const scroll = useRef<HTMLDivElement>(null)
+  const leave = () => {
+    if (
+      dirty.current &&
+      !window.confirm("В настройках есть несохранённые изменения. Выйти без сохранения?")
+    )
+      return false
+    dirty.current = false
+    return true
+  }
+  const go = (next: Tab) => {
+    if (next === tab || busy || !leave()) return
+    clearFeedback()
+    select(next)
+    scroll.current?.scrollTo(0, 0)
+  }
+  const admin = user.role === "admin"
   const [editing, edit] = useState<View>()
   const [publishing, publish] = useState<View>()
   const [stop, chooseStop] = useState<TypeInfo>()
   const [filter, search] = useState("")
   const reload = async () => {
-    const report = await api<Board>("/admin")
+    const [report, company] = await Promise.all([
+      api<Board>("/admin"),
+      admin ? api<Setup>("/admin/setup") : undefined,
+    ])
     store(report)
+    configure(company)
+    select((current) => current ?? (admin && !report.types.length ? "Обзор" : "Планировки"))
     if (
+      (setup && company && setup.version !== company.version) ||
       report.revision !== user.catalogRevision ||
       (report.organization?.name && user.name !== report.organization.name)
     ) {
@@ -56,7 +121,12 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
       await reload()
       return status
     })
-  const refresh = () => void run(reload)
+  const refresh = () => {
+    if (leave()) {
+      clear((value) => value + 1)
+      void run(reload)
+    }
+  }
   const open = (type: TypeInfo, review = false) =>
     void run(async () => {
       const plan = await api<Plan>("/admin/plans/" + type.typeId)
@@ -70,213 +140,234 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
       }
     })
   const tabs: Tab[] = ["Планировки", "Квартиры", "Импорт", "Ошибки", "Журнал"]
-  if (user.role === "admin")
-    tabs.push("Продажи", "Виджет", "Расходы", "Модели", "Состояние", "Настройки")
+  if (admin) {
+    tabs.unshift("Обзор")
+    tabs.push("Продажи", "Виджет", "Расходы", "Модели", "Состояние", "Сотрудники", "Настройки")
+  }
   const list = data?.types.filter((t) =>
     [t.typeId, t.title, t.source].join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   )
   return (
     <>
-      <Modal title={"Кабинет · " + user.name} wide onClose={close}>
-        <div className="staff">
-          <div className="staff-menu">
-            <div className="staff-tabs">
-              {tabs.map((name) => (
-                <button key={name} onClick={() => go(name)} aria-pressed={name === tab}>
+      <Modal
+        title={"Кабинет · " + user.name}
+        wide
+        onClose={() => {
+          if (leave()) close()
+        }}
+      >
+        <div className="staff cabinet">
+          <nav className="cabinet-nav" aria-label="Разделы кабинета">
+            {tabs.map((name) => {
+              const Icon = icons[name]
+              return (
+                <button key={name} onClick={() => go(name)} aria-pressed={name === tab} disabled={busy}>
+                  <Icon size={17} strokeWidth={1.8} />
                   {name}
-                  {name === "Ошибки" && data?.openIssues ? " · " + data.openIssues : null}
+                  {name === "Ошибки" && data?.openIssues ? <span>{data.openIssues}</span> : null}
                 </button>
-              ))}
-            </div>
+              )
+            })}
             <button
-              className="icon"
+              type="button"
+              className="cabinet-refresh"
               aria-label="Обновить кабинет"
               title="Обновить"
               disabled={busy}
               onClick={refresh}
             >
               <RefreshCw size={17} />
+              Обновить
             </button>
-          </div>
-          {feedback}
-          {data && (
-            <fieldset disabled={busy}>
-              {tab === "Планировки" && (
-                <>
-                  <div className="staff-stats">
-                    <div>
-                      <b>{data.types.length}</b> Типы планов
-                    </div>
-                    <div>
-                      <b>{data.types.reduce((n, t) => n + (t.publishedId ? t.available : 0), 0)}</b>{" "}
-                      Квартиры в продаже
-                    </div>
-                    <div>
-                      <b>{data.searches}</b> Поиски
-                    </div>
-                    <div>
-                      <b>{data.verified}</b> Подтверждения
-                    </div>
-                  </div>
-                  <div className="staff-pair">
-                    <input
-                      type="search"
-                      aria-label="Найти тип"
-                      placeholder="Найти тип, название или источник"
-                      value={filter}
-                      onChange={(e) => search(e.target.value)}
-                    />
-                    <button className="primary" onClick={() => go("Импорт")}>
-                      <FilePlus2 size={17} />
-                      Импортировать
-                    </button>
-                  </div>
-                  {!list?.length && (
-                    <p>
-                      {data.types.length
-                        ? "Проверьте поисковый запрос"
-                        : "Для начала импортируйте CSV с квартирами."}
-                    </p>
-                  )}
-                  {list?.map((type) => (
-                    <div key={type.typeId} className="staff-row">
-                      <div className="staff-grow">
-                        <strong>{type.title}</strong>
-                        <span>
-                          {type.typeId} · {type.source} · Свободно {type.available} из {type.quantity}
-                        </span>
+          </nav>
+          <div className="cabinet-content" ref={scroll}>
+            <div className="cabinet-feedback">{feedback}</div>
+            {data && (
+              <fieldset disabled={busy}>
+                {tab === "Обзор" && setup && (
+                  <CompanyStart setup={setup} data={data} go={go} org={user.org} />
+                )}
+                {tab === "Планировки" && (
+                  <>
+                    <div className="staff-stats">
+                      <div>
+                        <b>{data.types.length}</b> Типы планов
                       </div>
-                      <div className="staff-hint">
-                        <b>
-                          {type.stopped
-                            ? "Снят с публикации"
-                            : type.currentId === type.publishedId
-                              ? "В каталоге"
-                              : type.checked
-                                ? "На проверке"
-                                : "Черновик"}
-                        </b>
-                        <span>{type.currentId.slice(0, 12)}</span>
+                      <div>
+                        <b>{data.types.reduce((n, t) => n + (t.publishedId ? t.available : 0), 0)}</b>{" "}
+                        Квартиры в продаже
                       </div>
-                      <button className="secondary" onClick={() => open(type)}>
-                        <PenLine size={16} />
-                        Изменить
+                      <div>
+                        <b>{data.searches}</b> Поиски
+                      </div>
+                      <div>
+                        <b>{data.verified}</b> Подтверждения
+                      </div>
+                    </div>
+                    <div className="staff-pair">
+                      <input
+                        type="search"
+                        aria-label="Найти тип"
+                        placeholder="Найти тип, название или источник"
+                        value={filter}
+                        onChange={(e) => search(e.target.value)}
+                      />
+                      <button className="primary" onClick={() => go("Импорт")}>
+                        <FilePlus2 size={17} />
+                        Импортировать
                       </button>
-                      {type.checked && (
-                        <button className="link" onClick={() => edit({ type })}>
-                          Заменить
-                        </button>
-                      )}
-                      {type.publishedId && user.role === "admin" && (
-                        <button className="link" onClick={() => chooseStop(type)}>
-                          Снять с публикации
-                        </button>
-                      )}
-                      {!type.stopped && type.currentId !== type.publishedId && type.checked && (
-                        <button className="primary" onClick={() => open(type, true)}>
-                          Проверить <ChevronRight size={16} />
-                        </button>
-                      )}
                     </div>
-                  ))}
-                </>
-              )}
-              {tab === "Импорт" && <CatalogueImport data={data} apply={apply} />}
-              {tab === "Квартиры" && <Inventory data={data} apply={apply} />}
-              {tab === "Ошибки" && (
-                <>
-                  <p>
-                    {data.openIssues
-                      ? "Назначьте ответственного и загрузите исправленные строки перед закрытием."
-                      : "Все ошибки разобраны."}
-                  </p>
-                  {data.issues.map((problem) => {
-                    const assign = (assignee: string, resolve = false) =>
-                      apply(async () => {
-                        await api("/admin/issues/" + problem.id, "PUT", { assignee, resolve })
-                        return resolve ? "Задача закрыта" : "Исполнитель назначен"
-                      })
-                    return (
-                      <div className="staff-row" key={problem.id}>
+                    {!list?.length && (
+                      <p>
+                        {data.types.length
+                          ? "Проверьте поисковый запрос"
+                          : "Добавьте квартиру в разделе «Квартиры» или импортируйте CSV."}
+                      </p>
+                    )}
+                    {list?.map((type) => (
+                      <div key={type.typeId} className="staff-row">
                         <div className="staff-grow">
-                          <strong>{problem.detail}</strong>
+                          <strong>{type.title}</strong>
                           <span>
-                            Строка {problem.rowNo} · {problem.batch?.slice(0, 8) || "Изменения по API"}
+                            {type.typeId} · {type.source} · Свободно {type.available} из {type.quantity}
                           </span>
                         </div>
-                        <select
-                          aria-label={"Ответственный за строку " + problem.rowNo}
-                          value={problem.assignee}
-                          onChange={(e) => assign(e.target.value)}
-                        >
-                          {data.team
-                            .filter((person) => ["admin", "editor"].includes(person.role))
-                            .map((person) => (
-                              <option key={person.actor} value={person.actor}>
-                                {person.actor === user.actor
-                                  ? "Я"
-                                  : person.email || person.actor.slice(0, 12)}
-                              </option>
-                            ))}
-                        </select>
-                        <button className="secondary" onClick={() => assign(problem.assignee, true)}>
-                          Решено
+                        <div className="staff-hint">
+                          <b>
+                            {type.stopped
+                              ? "Снят с публикации"
+                              : type.currentId === type.publishedId
+                                ? "В каталоге"
+                                : type.checked
+                                  ? "На проверке"
+                                  : "Черновик"}
+                          </b>
+                          <span>{type.currentId.slice(0, 12)}</span>
+                        </div>
+                        <button className="secondary" onClick={() => open(type)}>
+                          <PenLine size={16} />
+                          Изменить
                         </button>
+                        {type.checked && (
+                          <button className="link" onClick={() => edit({ type })}>
+                            Заменить
+                          </button>
+                        )}
+                        {type.publishedId && user.role === "admin" && (
+                          <button className="link" onClick={() => chooseStop(type)}>
+                            Снять с публикации
+                          </button>
+                        )}
+                        {!type.stopped && type.currentId !== type.publishedId && type.checked && (
+                          <button className="primary" onClick={() => open(type, true)}>
+                            Проверить <ChevronRight size={16} />
+                          </button>
+                        )}
                       </div>
-                    )
-                  })}
-                </>
-              )}
-              {tab === "Журнал" && (
-                <>
-                  <h3>Публикации</h3>
-                  {!data.publications.length && <p>Пока нет публикаций сотрудников.</p>}
-                  {data.publications.map((v) => (
-                    <div className="staff-row" key={v.planId}>
-                      <strong>
-                        {v.typeId} · {v.source}
-                      </strong>
-                      <span>
-                        {v.oldId?.slice(0, 10) || "Первая версия"} → {v.planId.slice(0, 10)}
-                      </span>
-                      <span>{v.actor.slice(0, 10)}</span>
-                      <span>{date(v.publishedAt)}</span>
-                    </div>
-                  ))}
-                  <h3>Последние действия</h3>
-                  {data.events.map((event, i) => (
-                    <div className="staff-row" key={i}>
-                      <strong>{event.action}</strong>
-                      <span>{event.subject.slice(0, 12)}</span>
-                      <span>{event.actor.slice(0, 12)}</span>
-                      <span>{date(event.occurredAt)}</span>
-                    </div>
-                  ))}
-                </>
-              )}
-              {tab === "Продажи" && <SalesList run={run} busy={busy} />}
-              {tab === "Виджет" && data.organization && (
-                <Pilot
-                  org={user.org}
-                  domains={data.organization.domains}
-                  run={run}
-                  revision={data.revision}
-                  reload={reload}
-                />
-              )}
-              {tab === "Расходы" && <Monthly run={run} />}
-              {tab === "Модели" && <Models run={run} reload={reload} />}
-              {tab === "Состояние" && <Monitor run={run} />}
-              {tab === "Настройки" && data.organization && (
-                <Provisioning
-                  profile={data.organization}
-                  team={data.team}
-                  actor={user.actor}
-                  apply={apply}
-                />
-              )}
-            </fieldset>
-          )}
+                    ))}
+                  </>
+                )}
+                {tab === "Импорт" && <CatalogueImport data={data} apply={apply} />}
+                {tab === "Квартиры" && <Inventory data={data} apply={apply} />}
+                {tab === "Ошибки" && (
+                  <>
+                    <p>
+                      {data.openIssues
+                        ? "Назначьте ответственного и загрузите исправленные строки перед закрытием."
+                        : "Все ошибки разобраны."}
+                    </p>
+                    {data.issues.map((problem) => {
+                      const assign = (assignee: string, resolve = false) =>
+                        apply(async () => {
+                          await api("/admin/issues/" + problem.id, "PUT", { assignee, resolve })
+                          return resolve ? "Задача закрыта" : "Исполнитель назначен"
+                        })
+                      return (
+                        <div className="staff-row" key={problem.id}>
+                          <div className="staff-grow">
+                            <strong>{problem.detail}</strong>
+                            <span>
+                              Строка {problem.rowNo} · {problem.batch?.slice(0, 8) || "Изменения по API"}
+                            </span>
+                          </div>
+                          <select
+                            aria-label={"Ответственный за строку " + problem.rowNo}
+                            value={problem.assignee}
+                            onChange={(e) => assign(e.target.value)}
+                          >
+                            {data.team
+                              .filter((person) => ["admin", "editor"].includes(person.role))
+                              .map((person) => (
+                                <option key={person.actor} value={person.actor}>
+                                  {person.actor === user.actor
+                                    ? "Я"
+                                    : person.email || person.actor.slice(0, 12)}
+                                </option>
+                              ))}
+                          </select>
+                          <button className="secondary" onClick={() => assign(problem.assignee, true)}>
+                            Решено
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </>
+                )}
+                {tab === "Журнал" && (
+                  <>
+                    <h3>Публикации</h3>
+                    {!data.publications.length && <p>Пока нет публикаций сотрудников.</p>}
+                    {data.publications.map((v) => (
+                      <div className="staff-row" key={v.planId}>
+                        <strong>
+                          {v.typeId} · {v.source}
+                        </strong>
+                        <span>
+                          {v.oldId?.slice(0, 10) || "Первая версия"} → {v.planId.slice(0, 10)}
+                        </span>
+                        <span>{v.actor.slice(0, 10)}</span>
+                        <span>{date(v.publishedAt)}</span>
+                      </div>
+                    ))}
+                    <h3>Последние действия</h3>
+                    {data.events.map((event, i) => (
+                      <div className="staff-row" key={i}>
+                        <strong>{event.action}</strong>
+                        <span>{event.subject.slice(0, 12)}</span>
+                        <span>{event.actor.slice(0, 12)}</span>
+                        <span>{date(event.occurredAt)}</span>
+                      </div>
+                    ))}
+                  </>
+                )}
+                {tab === "Продажи" && <SalesList run={run} busy={busy} />}
+                {tab === "Виджет" && data.organization && (
+                  <Pilot
+                    org={user.org}
+                    domains={data.organization.domains}
+                    run={run}
+                    revision={data.revision}
+                    reload={reload}
+                  />
+                )}
+                {tab === "Расходы" && <Monthly run={run} />}
+                {tab === "Модели" && <Models run={run} reload={reload} />}
+                {tab === "Состояние" && <Monitor run={run} />}
+                {tab === "Настройки" && setup && (
+                  <CompanyEditor
+                    key={setup.version + "-" + reset}
+                    setup={setup}
+                    apply={apply}
+                    run={run}
+                    dirty={dirty}
+                  />
+                )}
+                {tab === "Сотрудники" && (
+                  <Provisioning team={data.team} actor={user.actor} apply={apply} />
+                )}
+              </fieldset>
+            )}
+          </div>
         </div>
       </Modal>
       {stop?.publishedId && data && (

@@ -47,7 +47,10 @@ def inventory(conn: Connection) -> Inventory:
         raise ValueError("Выделите отдельную БД с рабочей схемой public")
     changes = conn.execute("SELECT file,digest FROM schema_changes ORDER BY file").fetchall()
     counts = {}
-    for table in TRACKED:
+    tracked: tuple[str, ...] = TRACKED
+    if any(change["file"] == "013_company.sql" for change in changes):
+        tracked = (*tracked, "company_history", "company_images")
+    for table in tracked:
         item = conn.execute(
             sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))
         ).fetchone()

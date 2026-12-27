@@ -14,6 +14,7 @@ from spacefit.domain.catalog import (
     CsvInput,
     Example,
     Inventory,
+    NewUnit,
     Organization,
     PlanDraft,
     Preview,
@@ -82,6 +83,11 @@ def catalog_routes(s: Services) -> APIRouter:
         data = await read_bytes(request, MAX_ZIP)
         return Started(id=await run_in_threadpool(s.drawings.start, scope, data))
 
+    @router.post("/units", status_code=201)
+    def create_unit(body: NewUnit, scope: Edit) -> Applied:
+        s.accounts.throttle("changes/" + scope.actor, 60)
+        return catalog.create_unit(scope, body)
+
     @router.post("/changes")
     def update(body: ChangeSet, scope: Edit) -> Applied:
         s.accounts.throttle("changes/" + scope.actor, 60)
@@ -117,7 +123,8 @@ def catalog_routes(s: Services) -> APIRouter:
 
     @router.put("/organization", status_code=204)
     def organization(body: Organization, scope: Admin) -> None:
-        catalog.configure(scope, body)
+        s.accounts.throttle("setup/" + scope.org + "/" + scope.actor, 30)
+        s.company.configure(scope, body)
 
     @router.get("/annotations")
     def examples(scope: Check) -> tuple[Annotation, ...]:

@@ -119,7 +119,7 @@ def routes(s: Services) -> APIRouter:
         return Response(
             data,
             media_type="application/pdf",
-            headers={"Content-Disposition": "attachment; filename=SpaceFit.pdf"},
+            headers={"Content-Disposition": "attachment; filename=layout.pdf"},
         )
 
     @router.post(

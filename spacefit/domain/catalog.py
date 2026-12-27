@@ -10,8 +10,7 @@ from spacefit.domain.model import Identifier, Name, PlanRevision, Value
 from spacefit.domain.vision import Crop, Measurements
 
 
-class StockRow(Value):
-    source: Identifier
+class NewUnit(Value):
     complex_id: Identifier
     complex: Name
     city: Name
@@ -23,7 +22,6 @@ class StockRow(Value):
     floor: int = Field(ge=-10, le=300)
     price: int = Field(gt=0, le=10**12)
     status: Literal["available", "reserved", "sold"]
-    event_at: AwareDatetime
 
     @field_validator("complex", "building", "city")
     @classmethod
@@ -31,6 +29,14 @@ class StockRow(Value):
         if not value.isprintable() or value.startswith(("=", "+", "-", "@")):
             raise ValueError("Недопустимый текст")
         return value
+
+
+class StockOrigin(Value):
+    source: Identifier
+
+
+class StockRow(NewUnit, StockOrigin):
+    event_at: AwareDatetime
 
     @field_validator("event_at")
     @classmethod

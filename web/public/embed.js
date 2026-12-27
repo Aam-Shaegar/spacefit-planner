@@ -4,14 +4,14 @@
   const endpoint = new URL(script.src).origin
   const valid = (value) => value && /^[a-zA-Z0-9_-]{1,80}$/.test(value)
   if (endpoint === location.origin || !valid(org) || !valid(complex))
-    throw Error("Проверьте домен и коды SpaceFit")
+    throw Error("Проверьте домен, организацию и код жилого комплекса")
   const frame = document.createElement("iframe")
-  frame.title = "Подбор квартир SpaceFit"
+  frame.title = "Подбор квартир"
   frame.width = "100%"
   frame.height = String(Math.max(640, Math.min(1440, Number(height) || 820)))
   frame.style.border = "0"
   frame.referrerPolicy = "no-referrer"
-  frame.sandbox = "allow-scripts allow-same-origin allow-forms allow-downloads"
+  frame.sandbox = "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"
   const url = new URL("/embed/" + org + "/" + complex, endpoint)
   url.searchParams.set("parent", location.origin)
   frame.src = url.href

@@ -97,11 +97,20 @@ def run(data: bytes, page: int, edge: int, crop: dict | None = None) -> bytes:
             check_size(*source.size)
             if getattr(source, "n_frames", 1) != 1 or page > 0:
                 raise ValueError("image")
+            if edge == -2 and source.width * source.height > 4_000_000:
+                raise ValueError("logo")
             mime = Image.MIME[source.format or ""]
             image = ImageOps.exif_transpose(source)
             image.load()
             if page < 0:
                 return json.dumps([mime, [list(image.size)]]).encode()
+            if edge == -2:
+                image = image.convert("RGBA")
+                image.thumbnail((256, 256), Image.Resampling.LANCZOS)
+                image.info.clear()
+                stream = io.BytesIO()
+                image.save(stream, format="PNG")
+                return stream.getvalue()
             image.thumbnail((edge, edge))
     if crop:
         image = image.rotate(-crop["rotation"], expand=True)

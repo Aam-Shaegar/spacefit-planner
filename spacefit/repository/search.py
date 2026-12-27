@@ -1,6 +1,7 @@
 from psycopg.types.json import Jsonb
 from shapely import Polygon
 
+from spacefit.domain.company import PublicSite
 from spacefit.domain.model import FurnitureRevision, Layout, PlanRevision
 from spacefit.domain.search import Job, Scope, SearchBatch, SearchQuery, Versions
 from spacefit.domain.views import Progress, SearchCard, Snapshot
@@ -13,7 +14,8 @@ from spacefit.service.errors import BadInput, Conflict, Missing
 
 def snapshot(conn: Connection, org: str, project: str, layout_id: str) -> Snapshot:
     row = conn.execute(
-        """SELECT l.*,p.body AS plan,f.body AS furniture,s.query FROM layouts l
+        """SELECT l.*,p.body AS plan,f.body AS furniture,s.query,o.theme,o.experience FROM layouts l
+        JOIN organizations o ON o.id=l.org AND o.enabled
         JOIN plan_revisions p ON (p.org,p.project,p.id)=(l.org,l.plan_project,l.plan_id)
         JOIN furniture f ON (f.org,f.project,f.id)=(l.org,l.project,l.furniture_id)
         JOIN searches s ON (s.org,s.project,s.id)=(l.org,l.project,l.search_id)
@@ -27,6 +29,7 @@ def snapshot(conn: Connection, org: str, project: str, layout_id: str) -> Snapsh
     return Snapshot(
         **row["body"],
         id=layout_id,
+        site=PublicSite.build(org, row["theme"], row["experience"]),
         versions=row["versions"],
         plan=row["plan"],
         furniture=row["furniture"],
@@ -127,7 +130,10 @@ class PgSearchRepository:
             )
             preview = (
                 key.startswith("welcome-")
-                and query.furniture_revision == "home-7"
+                and (
+                    query.furniture_revision == "home-7"
+                    or query.furniture_revision.startswith("starter-")
+                )
                 and not query.plan_revisions
             )
             audit(conn, scope, "search.preview" if preview else "search.start", job)

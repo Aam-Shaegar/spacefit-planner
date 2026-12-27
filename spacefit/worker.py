@@ -17,6 +17,7 @@ from spacefit.bootstrap import (
 )
 from spacefit.config import Settings
 from spacefit.domain.search import Job
+from spacefit.repository.company import PgCompanies
 from spacefit.repository.db import Database, uid
 from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.jobs import PgQueue
@@ -50,6 +51,7 @@ class Worker:
         )
         self.layouts = PgSearchRepository(db)
         self.projects = PgProjects(db)
+        self.companies = PgCompanies(db)
         self.report = Report(os.getenv("SPACEFIT_FONT"))
 
     def perform(self, job: Job) -> dict | None:
@@ -73,7 +75,12 @@ class Worker:
             return {"deleted": True}
         if job.kind == "export":
             view = self.layouts.layout(job.scope, job.payload["layoutId"])
-            data = self.report.render(view)
+            logo = (
+                self.companies.report_logo(job.scope.org, view.site.brand.logo)
+                if view.site and view.site.brand.logo
+                else None
+            )
+            data = self.report.render(view, logo)
             key = f"exports/{job.id}.pdf"
             self.queue.complete(
                 job,

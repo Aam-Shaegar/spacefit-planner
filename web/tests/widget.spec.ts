@@ -26,7 +26,7 @@ test("Виджет. Согласие и просмотр без доступа �
     const admin = page.getByRole("dialog", { name: /^Кабинет/ })
     await admin.getByText("Настройки", { exact: true }).click()
     await admin.getByLabel("Разрешённые сайты").fill(origin)
-    await admin.getByLabel("CRM", { exact: true }).fill("sales")
+    await admin.getByRole("combobox", { name: "CRM", exact: true }).selectOption("sales")
     await admin.getByRole("button", { name: "Сохранить настройки" }).click()
     await expect(admin).toContainText("Настройки организации сохранены")
     await admin.getByText("Виджет", { exact: true }).click()

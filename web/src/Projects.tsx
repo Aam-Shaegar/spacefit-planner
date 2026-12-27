@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { CompanyLinks } from "./Brand"
 import {
   Clock3,
   Copy,
@@ -39,6 +40,7 @@ export function Profile({
           <p>{info.email}</p>
           <p>Сохранённые проекты доступны на других устройствах по ссылке из письма.</p>
           <Wallet />
+          <CompanyLinks brand={info.site?.brand} />
           <button className="secondary" onClick={logout}>
             <LogOut size={17} />
             Выйти
@@ -79,6 +81,7 @@ export function Profile({
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
+          <CompanyLinks brand={info.site?.brand} documentsOnly />
           {error && <p role="alert">{error}</p>}
           <button className="primary" disabled={busy}>
             {busy ? (

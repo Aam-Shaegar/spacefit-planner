@@ -13,7 +13,7 @@ test("Пакет сравнений. Платёж, двойная квитанц
     const cabinet = page.getByRole("dialog", { name: /^Кабинет/ })
     const close = () => page.getByRole("button", { name: "Закрыть", exact: true }).click()
     await cabinet.getByText("Настройки", { exact: true }).click()
-    await cabinet.getByLabel("Оплата", { exact: true }).fill("store")
+    await cabinet.getByRole("combobox", { name: "Оплата", exact: true }).selectOption("store")
     await cabinet.getByText("Сохранить настройки").click()
     await expect(cabinet).toContainText("Настройки организации сохранены")
     await cabinet.getByText("Виджет", { exact: true }).click()

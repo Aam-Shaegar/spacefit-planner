@@ -1,4 +1,4 @@
-import type { Asset, Session } from "./types"
+import type { Asset, Session, CompanyBrand, Item } from "./types"
 export type Role = NonNullable<Session["role"]>
 export const roleNames: Record<Role, string> = {
   admin: "Администратор",
@@ -12,6 +12,24 @@ export type Org = {
   theme: { primary: string }
   tariff: { name: string; onboarding: number; complexMonth: number; planLimit: number }
   channels: { crm: string | null; payment: string | null }
+}
+export type Starter = Pick<Item, "kind" | "name" | "widthMm" | "depthMm" | "frontMm" | "marginMm">
+export type Defaults = { city: string; widthMm: number; items: Starter[] | null }
+export type Experience = { brand: CompanyBrand; defaults: Defaults }
+export type CompanyProfile = { organization: Org; experience: Experience }
+export type Configuration = { profile: CompanyProfile; version: number; image: string | null }
+export type Setup = Configuration & {
+  history: { version: number; title: string; replacedAt: string; replacedBy: string }[]
+  published: number
+  available: number
+  complexes: number
+  stale: number
+  crm: string[]
+  payment: string[]
+  storage: boolean
+  email: boolean
+  recognition: boolean
+  development: boolean
 }
 export type TypeInfo = {
   stopped: boolean

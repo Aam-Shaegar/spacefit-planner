@@ -1,4 +1,5 @@
 import "./visits.css"
+import { CompanyLinks } from "./Brand"
 import { useEffect, useRef, useState } from "react"
 import { CalendarCheck, Check, Mail } from "lucide-react"
 import { api, message } from "./api"
@@ -130,6 +131,7 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
             {layoutId ? " · Расстановка " + layoutId.slice(0, 12) : ""}
           </span>
         </div>
+        <CompanyLinks brand={user.site?.brand} />
         {error && <p role="alert">{error}</p>}
         {busy && <Busy text="Проверяем данные" />}
         {result ? (

@@ -8,6 +8,8 @@
   --line: #e6e8f0;
   --accent: #6046e7;
   --pale: #f1eeff;
+  --accent-line: color-mix(in srgb, var(--accent) 39%, white);
+  --accent-faint: color-mix(in srgb, var(--accent) 4%, white);
   --green: #06785d;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -92,7 +94,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #856eff87;
+  outline: 3px solid color-mix(in srgb, var(--accent) 53%, transparent);
   outline-offset: 3px;
 }
 svg {
@@ -262,8 +264,8 @@ details[open] summary {
     inset 0 1px #ffffff1c;
 }
 .primary:hover:not(:disabled) {
-  background: #5035d8;
-  box-shadow: 0 5px 13px #5133c22b;
+  background: color-mix(in srgb, var(--accent) 87%, black);
+  box-shadow: 0 5px 13px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .secondary,
 .account {
@@ -275,7 +277,7 @@ details[open] summary {
 .account:hover,
 .icon:hover:not(:disabled),
 .text-icon:hover {
-  background: #f3f2fb;
+  background: var(--pale);
   color: var(--accent);
 }
 .icon {
@@ -466,8 +468,8 @@ details[open] summary {
   box-shadow: 0 2px 3px #25365e03;
 }
 .item-row:hover {
-  border-color: #b9adef;
-  background: #fbfaff;
+  border-color: var(--accent-line);
+  background: var(--accent-faint);
 }
 .item-row > div {
   flex: 1;
@@ -508,14 +510,14 @@ details[open] summary {
 .add-item {
   flex-shrink: 0;
   margin-top: 12px;
-  border: 1px dashed #c4b8ff;
+  border: 1px dashed var(--accent-line);
   color: var(--accent);
   font-size: 13.5px;
-  background: #faf9ff;
+  background: var(--accent-faint);
   min-height: 43px;
 }
 .add-item:hover {
-  background: #efebff;
+  background: var(--pale);
 }
 .pin-all {
   min-height: 37px;
@@ -527,7 +529,7 @@ details[open] summary {
 }
 .pin-all:hover {
   color: var(--accent);
-  background: #f9f8ff;
+  background: var(--accent-faint);
 }
 .section-rule {
   height: 1px;
@@ -1006,7 +1008,7 @@ details[open] summary {
 .only[aria-pressed="true"] {
   background: var(--pale);
   color: var(--accent);
-  border-color: #cec3f9;
+  border-color: var(--accent-line);
 }
 .cards {
   display: grid;
@@ -1024,12 +1026,12 @@ details[open] summary {
     background 0.15s;
 }
 .result-card:hover {
-  border-color: #b7b0dc;
+  border-color: var(--accent-line);
 }
 .result-card.active {
-  background: #faf9ff;
-  border-color: #7960f4;
-  box-shadow: 0 0 0 0.65px #7059ea;
+  background: var(--accent-faint);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.65px var(--accent);
 }
 .card-main {
   width: 100%;
@@ -1091,7 +1093,7 @@ details[open] summary {
 .card-action {
   justify-content: space-between;
   width: 100%;
-  border-top: 1px solid #e6e1fa;
+  border-top: 1px solid var(--pale);
   color: var(--accent);
   font-weight: 590;
   font-size: 12.5px;

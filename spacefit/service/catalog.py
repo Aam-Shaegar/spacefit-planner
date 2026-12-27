@@ -1,5 +1,5 @@
 import csv
-from datetime import datetime
+from datetime import UTC, datetime
 from io import StringIO
 from secrets import compare_digest
 from typing import Protocol
@@ -15,7 +15,7 @@ from spacefit.domain.catalog import (
     Example,
     Feed,
     Inventory,
-    Organization,
+    NewUnit,
     PlanDraft,
     Preview,
     Publication,
@@ -42,6 +42,8 @@ class CatalogStore(Protocol):
         rows: list[tuple[int, StockRow]],
         job: Job | None = None,
         previous_at: datetime | None = None,
+        *,
+        create_only: bool = False,
     ) -> Applied: ...
     def report(self, scope: Scope, identifier: str) -> Preview: ...
     def confirm(self, scope: Scope, identifier: str) -> str: ...
@@ -52,7 +54,6 @@ class CatalogStore(Protocol):
     def board(self, scope: Scope) -> Board: ...
     def plan(self, scope: Scope, type_id: str) -> PlanRevision: ...
     def accelerate(self, scope: Scope, identifier: str) -> None: ...
-    def configure(self, scope: Scope, data: Organization) -> None: ...
     def change_access(self, scope: Scope, data: AccessChange) -> str: ...
     def annotations(self, scope: Scope) -> tuple[Annotation, ...]: ...
     def annotation_source(self, scope: Scope, project: str, plan_id: str) -> ExtractRequest: ...
@@ -101,12 +102,10 @@ class CatalogSync:
         self,
         repo: CatalogStore,
         plans: RevisionWriter,
-        local: bool = False,
         feeds: tuple[Feed, ...] = (),
     ):
         self.repo = repo
         self.plans = plans
-        self.local = local
         self.feeds = feeds
         if len({f.key.get_secret_value() for f in feeds}) != len(feeds):
             raise ValueError("Нужен уникальный ключ каждого источника")
@@ -118,11 +117,6 @@ class CatalogSync:
                     raise Forbidden("Ключ другого источника")
                 return Scope(org=feed.org, project="catalog", actor=feed.actor)
         raise Unauthenticated("Ключ потока отозван или не зарегистрирован")
-
-    def configure(self, scope: Scope, data: Organization) -> None:
-        if not self.local and any(not origin.startswith("https://") for origin in data.domains):
-            raise BadInput("domains", "Укажите HTTPS")
-        self.repo.configure(scope, data)
 
     def preview(self, scope: Scope, text: str) -> Preview:
         valid, errors = parse_csv(text)
@@ -145,6 +139,10 @@ class CatalogSync:
         if previous_at is not None and len(rows) != 1:
             raise BadInput("previousAt", "Для ручной правки выберите одну квартиру")
         return self.repo.apply(scope, rows, job, previous_at)
+
+    def create_unit(self, scope: Scope, body: NewUnit) -> Applied:
+        row = StockRow(source="manual", event_at=datetime.now(UTC), **body.model_dump())
+        return self.repo.apply(scope, [(1, row)], create_only=True)
 
     def import_csv(self, job: Job) -> dict:
         rows = self.repo.pending(job)

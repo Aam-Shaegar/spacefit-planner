@@ -47,7 +47,7 @@ test("Две модели, скан, проверка, CRM, откат и нов
     const cabinet = page.getByRole("dialog", { name: /^Кабинет/ })
     const button = (name: string) => cabinet.getByRole("button", { name, exact: true })
     await button("Настройки").click()
-    await cabinet.getByLabel("CRM", { exact: true }).fill("sales")
+    await cabinet.getByRole("combobox", { name: "CRM", exact: true }).selectOption("sales")
     await button("Сохранить настройки").click()
     await expect(cabinet).toContainText("Настройки организации сохранены")
     await button("Модели").click()

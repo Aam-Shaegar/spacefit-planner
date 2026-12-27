@@ -3,11 +3,15 @@ import { createInterface } from "node:readline"
 import { once } from "node:events"
 import type { Page } from "@playwright/test"
 
-export async function server(withModels = false) {
-  const child = spawn("python", ["-m", "tests.browser_server", ...(withModels ? ["--models"] : [])], {
-    cwd: "..",
-    stdio: ["pipe", "pipe", "inherit"],
-  })
+export async function server(withModels = false, empty = false) {
+  const child = spawn(
+    "python",
+    ["-m", "tests.browser_server", ...(withModels ? ["--models"] : []), ...(empty ? ["--empty"] : [])],
+    {
+      cwd: "..",
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  )
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   const read = async () => {
     const { done, value } = await lines.next()

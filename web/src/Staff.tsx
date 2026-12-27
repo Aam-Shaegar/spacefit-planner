@@ -19,6 +19,7 @@ export type PanelProps = {
   close: () => void
   update: (user: Session) => void
   feedback: ReactNode
+  clearFeedback: () => void
 }
 export function Staff({ user, update, close }: Props) {
   const [code, setCode] = useState("")
@@ -97,7 +98,11 @@ export function Staff({ user, update, close }: Props) {
         </form>
       </Modal>
     )
-  const props = { user, run, busy, close, update, feedback }
+  const clearFeedback = () => {
+    setError("")
+    notify("")
+  }
+  const props = { user, run, busy, close, update, feedback, clearFeedback }
   if (user.role === "sales") return <Sales {...props} />
   if (user.role === "annotator") return <Annotations {...props} />
   return <Catalog {...props} />

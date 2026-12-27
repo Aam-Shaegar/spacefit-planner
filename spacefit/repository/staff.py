@@ -1,5 +1,6 @@
+from spacefit.domain.company import Brand, Experience
 from spacefit.domain.search import Scope
-from spacefit.repository.db import Connection, Database, audit, uid
+from spacefit.repository.db import Connection, Database, audit, json_value, uid
 from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing
 
 
@@ -21,8 +22,8 @@ def provision(db: Database, org: str, name: str) -> None:
         actor = uid()
         scope = Scope(org=org, project="catalog", actor=actor)
         row = conn.execute(
-            "INSERT INTO organizations(id,name,catalog_revision) VALUES(%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id",
-            (org, name, uid()),
+            "INSERT INTO organizations(id,name,catalog_revision,experience) VALUES(%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id",
+            (org, name, uid(), json_value(Experience(brand=Brand(title=name[:48])))),
         ).fetchone()
         if not row:
             raise Conflict(org)

@@ -24,7 +24,7 @@ from spacefit.repository.db import Database, migrate
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.seed import seed
-from spacefit.repository.staff import grant
+from spacefit.repository.staff import grant, provision
 from spacefit.worker import Worker
 from tests.checkout import CheckoutStand
 from tests.partner import CrmStand, hook, mailbox_server
@@ -75,7 +75,10 @@ def serve(
     checkout: CheckoutStand,
     partner: CrmStand,
 ) -> None:
-    seed(db, 1)
+    if "--empty" in sys.argv:
+        provision(db, "north", "Новый каталог")
+    else:
+        seed(db, 1)
     account = PgAccounts(db)
     email = "catalogue@example.com"
     info = PgIdentity(db).guest("north", token_urlsafe(32))
