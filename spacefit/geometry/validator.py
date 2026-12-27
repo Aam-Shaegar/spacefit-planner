@@ -1,13 +1,13 @@
-from itertools import combinations
-from math import atan2, ceil, cos, dist, pi, radians, sin
+from itertools import combinations, pairwise, product
 
-from shapely import LineString, Polygon, box
+from shapely import Polygon, box
 from shapely.affinity import rotate, translate
 from shapely.errors import GEOSException
 
-from spacefit.domain.model import Door, Item, Layout, Placement, Status, Violation, Width
+from spacefit.domain.model import Item, Layout, Placement, Status, Violation, Width
+from spacefit.domain.model import Point as Coordinate
 from spacefit.domain.search import Candidate, Problem
-from spacefit.geometry.route import Corridor
+from spacefit.geometry.route import Corridor, sweep
 from spacefit.service.errors import Unavailable
 
 
@@ -20,24 +20,30 @@ def footprints(item: Item, position: Placement) -> tuple[Polygon, Polygon]:
     return translate(turned, dx, dy), translate(zone, dx, dy)
 
 
-def sweep(door: Door) -> tuple[Polygon, LineString]:
-    x, y = door.start
-    length = dist(door.start, door.end)
-    base = atan2(door.end[1] - y, door.end[0] - x)
-    angle = radians(door.angle) * door.swing
-    steps = ceil(abs(angle) / (pi / 90))
-    step = angle / steps
-    radius = length / cos(step / 2)
-    arc = [
-        (x + radius * cos(base + (i + 0.5) * step), y + radius * sin(base + (i + 0.5) * step))
-        for i in range(steps)
-    ]
-    tip = (x + length * cos(base + angle), y + length * sin(base + angle))
-    return Polygon([door.start, door.end, *arc, tip]), LineString([door.start, tip])
+def wall_clearance(outline: tuple[Coordinate, ...], body: Polygon, margin: int) -> bool:
+    if margin == 0:
+        return True
+    left, bottom, right, top = map(round, body.bounds)
+    corners = tuple(product((left, right), (bottom, top)))
+    square = margin * margin
+    for (x, y), (end_x, end_y) in pairwise(outline):
+        gap_x = max(left - x, 0, x - right)
+        gap_y = max(bottom - y, 0, y - top)
+        if gap_x * gap_x + gap_y * gap_y < square:
+            return False
+        dx, dy = end_x - x, end_y - y
+        length_squared = dx * dx + dy * dy
+        for cx, cy in corners:
+            projection = (cx - x) * dx + (cy - y) * dy
+            if 0 < projection < length_squared:
+                cross = (cx - x) * dy - (cy - y) * dx
+                if cross * cross < square * length_squared:
+                    return False
+    return True
 
 
 class PolygonValidator:
-    version = "1.0.0"
+    version = "1.0.1"
 
     def check(self, problem: Problem, candidate: Candidate) -> Layout:
         try:
@@ -73,7 +79,8 @@ class PolygonValidator:
             return result(
                 Status.UNRESOLVED, [Violation(code="set", message="Набор предметов неполон.")]
             )
-        rooms = {r.id: Polygon(r.outline) for r in plan.rooms}
+        outlines = {r.id: r.outline for r in plan.rooms}
+        rooms = {key: Polygon(points) for key, points in outlines.items()}
         obstacles = {o.id: Polygon(o.outline) for o in plan.obstacles}
         swings = {door.id: sweep(door) for door in plan.doors if door.swing}
         occupied = {}
@@ -104,7 +111,9 @@ class PolygonValidator:
                 )
             body, zone = footprints(item, pos)
             occupied[item.id] = zone
-            if not room.covers(zone) or room.boundary.distance(body) < item.margin_mm:
+            if not room.covers(zone) or not wall_clearance(
+                outlines[pos.room_id], body, item.margin_mm
+            ):
                 issues.append(
                     Violation(
                         code="wall",

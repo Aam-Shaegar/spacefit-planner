@@ -1,6 +1,6 @@
 from collections import deque
 from dataclasses import dataclass
-from math import floor, hypot
+from math import atan2, ceil, cos, dist, floor, hypot, pi, radians, sin
 
 from shapely import (
     LineString,
@@ -17,6 +17,22 @@ from spacefit.domain.model import Point as Coordinate
 
 XY = tuple[float, float]
 EPSILON = 0.00001
+
+
+def sweep(door: Door) -> tuple[Polygon, LineString]:
+    x, y = door.start
+    length = dist(door.start, door.end)
+    base = atan2(door.end[1] - y, door.end[0] - x)
+    angle = radians(door.angle) * door.swing
+    steps = ceil(abs(angle) / (pi / 90))
+    step = angle / steps
+    radius = length / cos(step / 2)
+    arc = [
+        (x + radius * cos(base + (i + 0.5) * step), y + radius * sin(base + (i + 0.5) * step))
+        for i in range(steps)
+    ]
+    tip = (x + length * cos(base + angle), y + length * sin(base + angle))
+    return Polygon([door.start, door.end, *arc, tip]), LineString([door.start, tip])
 
 
 def line(door: Door) -> LineString:

@@ -16,6 +16,12 @@ def failure(problem: Problem, status: Status, issue: Violation) -> Layout:
     )
 
 
+def quality(layout: Layout) -> tuple[int, int]:
+    if not layout.clearance_mm:
+        return (-1, -1)
+    return (layout.clearance_mm.lower_bound, layout.clearance_mm.nominal)
+
+
 class PlacementService:
     def __init__(self, solver: PlacementSolver, validator: LayoutValidator):
         self.solver = solver
@@ -51,9 +57,10 @@ class PlacementService:
                     ):
                         raise Unavailable("Неполный ответ проверки")
                     return result
-                if result.status == Status.MEASURE and best is None:
-                    best = result
-                elif rejected is None:
+                if result.status == Status.MEASURE:
+                    if best is None or quality(result) > quality(best):
+                        best = result
+                elif rejected is None or quality(result) > quality(rejected):
                     rejected = result
                 if all(item.fixed for item in problem.furniture.items):
                     return result
