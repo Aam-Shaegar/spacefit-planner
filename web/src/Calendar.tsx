@@ -2,7 +2,13 @@ import { useMemo, useState } from "react"
 import { CalendarDays, RefreshCw } from "lucide-react"
 import { download } from "./api"
 
-export type Slots = { internal: boolean; version: number; timeZone: string; times: string[] }
+export type Slots = {
+  buyerUpdates: boolean
+  internal: boolean
+  version: number
+  timeZone: string
+  times: string[]
+}
 
 type Appointment = { appointmentAt: string; timeZone: string; unitId: string; id: string }
 export function localDate(row: Appointment) {

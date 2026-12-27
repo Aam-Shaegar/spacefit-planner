@@ -20,12 +20,13 @@ from spacefit.domain.widget import Choice
 from spacefit.repository.db import Connection, access, audit, uid
 from spacefit.repository.delivery import PgDelivery, emit
 from spacefit.repository.identity import fingerprint
+from spacefit.repository.notices import schedule, withdraw_notices
 from spacefit.repository.search import snapshot
 from spacefit.repository.staff import staff
 from spacefit.repository.widget import check_choice
 from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing, Unavailable
 
-LEAD_FIELDS = f"""(l.channel='{INBOX}') AS internal,l.visit_zone AS time_zone,l.id,l.unit_id,l.plan_id,l.layout_id,l.appointment_at,l.stage,l.revision,l.created_at,
+LEAD_FIELDS = f"""(l.channel='{INBOX}') AS internal,l.updates,l.visit_zone AS time_zone,l.id,l.unit_id,l.plan_id,l.layout_id,l.appointment_at,l.stage,l.revision,l.created_at,
  CASE WHEN e.delivered_at IS NOT NULL THEN 'complete' ELSE j.state END AS delivery"""
 
 LEAD_SOURCE = """ FROM leads l JOIN lead_events a ON (a.org,a.lead_id,a.revision)=(l.org,l.id,l.revision)
@@ -37,6 +38,10 @@ SALE_FIELDS = (
     + """,l.email,e.delivered_at,l.crm_id,l.minutes,l.complaint,l.operator,
     c.name || ' · ' || b.name AS building,u.floor,
     coalesce(j.attempt,0) AS attempts,
+    (SELECT n.state FROM visit_notices n WHERE (n.org,n.lead_id,n.stage)=(l.org,l.id,l.stage)
+    AND n.audience='buyer') AS buyer_notice,
+    (SELECT n.state FROM visit_notices n WHERE (n.org,n.lead_id,n.stage)=(l.org,l.id,l.stage)
+    AND n.audience='desk') AS desk_notice,
     EXISTS(SELECT 1 FROM shares s WHERE s.org=l.org AND s.id=l.share_id
     AND s.expires_at>now() AND s.revoked_at IS NULL) AS can_view"""
 )
@@ -52,7 +57,8 @@ SALE_GROUPS = {
     "waiting": "l.stage IN ('requested','confirm_stock')",
     "confirmed": "l.stage='confirmed'",
     "completed": "l.stage IN ('visited','cancelled','missed')",
-    "failed": "j.state='failed' AND e.delivered_at IS NULL",
+    "failed": """((j.state='failed' AND e.delivered_at IS NULL) OR EXISTS (
+        SELECT 1 FROM visit_notices n WHERE (n.org,n.lead_id,n.stage)=(l.org,l.id,l.stage) AND n.state='failed'))""",
 }
 
 
@@ -166,6 +172,8 @@ def advance(
             "UPDATE shares SET revoked_at=now() WHERE org=%s AND id=%s AND revoked_at IS NULL",
             (scope.org, row["share_id"]),
         )
+    if row["stage"] != changed["stage"] and changed["channel"] == INBOX:
+        schedule(conn, changed, calendar_for(conn, scope.org).booking, buyer=buyer)
     return emit(
         conn,
         scope,
@@ -217,6 +225,7 @@ class PgLeads(PgDelivery):
         return Slots(
             version=calendar.version,
             internal=calendar.channel == INBOX,
+            buyer_updates=calendar.booking.buyer_updates,
             time_zone=calendar.time_zone,
             times=times,
         )
@@ -282,6 +291,8 @@ class PgLeads(PgDelivery):
                 raise BadInput(
                     "settingsVersion", "Обновите расписание и подтвердите условия передачи данных"
                 )
+            if body.updates and not calendar.booking.buyer_updates:
+                raise BadInput("updates", "Уведомления об изменениях записи отключены")
             if not calendar.booking.accepts(
                 body.appointment_at, ZoneInfo(calendar.time_zone), datetime.now(UTC)
             ):
@@ -307,8 +318,8 @@ class PgLeads(PgDelivery):
                 )
             row = conn.execute(
                 """INSERT INTO leads(org,project,actor,id,request_key,request_hash,participant,unit_id,plan_id,layout_id,share_id,
-                channel,email,verified_at,consent_version,appointment_at,stage,visit_zone,company_version)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                channel,email,verified_at,consent_version,appointment_at,stage,visit_zone,company_version,updates)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT DO NOTHING RETURNING *""",
                 (
                     *keys,
@@ -328,11 +339,31 @@ class PgLeads(PgDelivery):
                     "confirm_stock" if unit.stale else "requested",
                     calendar.time_zone,
                     calendar.version,
+                    body.updates,
                 ),
             ).fetchone()
             if not row:
                 raise BadInput("appointmentAt", "Это время уже занято. Выберите другое.")
             emit(conn, scope, row)
+            schedule(conn, row, calendar.booking)
+            return read_lead(conn, scope.org, identifier)
+
+    def silence(self, scope: Scope, identifier: str) -> Lead:
+        with self.db.transaction() as conn:
+            access(conn, scope, True, lock=True)
+            row = conn.execute(
+                """SELECT updates FROM leads WHERE org=%s AND project=%s AND actor=%s AND id=%s
+                AND erased_at IS NULL FOR UPDATE""",
+                (scope.org, scope.project, scope.actor, identifier),
+            ).fetchone()
+            if not row:
+                raise Missing("Заявка не найдена")
+            if row["updates"]:
+                conn.execute(
+                    "UPDATE leads SET updates=false WHERE org=%s AND id=%s", (scope.org, identifier)
+                )
+                withdraw_notices(conn, scope.org, lead_id=identifier, buyers=True)
+                audit(conn, scope, "notice.stop", identifier)
             return read_lead(conn, scope.org, identifier)
 
     def mine(self, scope: Scope) -> tuple[Lead, ...]:
@@ -355,7 +386,9 @@ class PgLeads(PgDelivery):
                 "SELECT "
                 + SALE_FIELDS
                 + SALE_SOURCE
-                + " ORDER BY (j.state='failed') DESC NULLS LAST,l.changed_at DESC,l.id LIMIT 500",
+                + " ORDER BY coalesce("
+                + SALE_GROUPS["failed"]
+                + ",false) DESC,l.changed_at DESC,l.id LIMIT 500",
                 (scope.org,),
             ).fetchall()
             return tuple(Sale.model_validate(row) for row in rows)
@@ -385,7 +418,9 @@ class PgLeads(PgDelivery):
                 + source
                 + " AND "
                 + SALE_GROUPS[filters.stage]
-                + """ ORDER BY coalesce(j.state='failed',false) DESC,
+                + " ORDER BY coalesce("
+                + SALE_GROUPS["failed"]
+                + """,false) DESC,
                 CASE WHEN l.stage IN ('requested','confirm_stock') THEN 0
                 WHEN l.stage='confirmed' THEN 1 ELSE 2 END,
                 CASE WHEN l.stage IN ('requested','confirm_stock','confirmed') THEN l.appointment_at END,

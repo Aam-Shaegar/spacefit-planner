@@ -1,6 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from secrets import token_urlsafe
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -8,31 +7,11 @@ import pytest
 
 from spacefit.repository.reconciliation import registers
 from tests.test_company import SETUP, request_from
-from tests.test_visits import KEY, LEADS, SALES, request_body
+from tests.test_visits import KEY, LEADS, SALES
 
 pytestmark = pytest.mark.integration
 SLOTS = LEADS + "/slots"
 CHOICE = {"unitId": "a12", "layoutId": "l35"}
-
-
-@pytest.fixture
-def inbox(monkeypatch, request, mailbox):
-    monkeypatch.setenv("SPACEFIT_CONTACT_KEY", token_urlsafe(34))
-    client, db, settings = request.getfixturevalue("operator")
-    profile = client.get(SETUP).json()
-    assert profile["inboxReady"] and not client.get(LEADS + "/status").json()["enabled"]
-    change = request_from(profile)
-    change["profile"]["experience"]["brand"]["timeZone"] = "Asia/Yekaterinburg"
-    change["profile"]["experience"]["booking"] = {
-        "internal": True,
-        "opens": 600,
-        "closes": 720,
-        "noticeMinutes": 60,
-        "daysAhead": 7,
-    }
-    client.put(SETUP, json=change).raise_for_status()
-    worker, body = request_body(client, db, settings)
-    return client, db, settings, worker, body
 
 
 def test_inbox_requires_contact_key_and_mail(operator):

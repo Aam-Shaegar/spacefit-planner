@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 
 import { Check, Download, History, ImagePlus, Paintbrush, RotateCcw, Save, Upload } from "lucide-react"
 import { api, download } from "./api"
 import { BrandMark } from "./Brand"
-import type { Change, Configuration, Defaults, Org, Setup } from "./catalogTypes"
+import type { Board, Change, Configuration, Defaults, Org, Setup } from "./catalogTypes"
 import { DefaultsEditor } from "./DefaultsEditor"
 import { OfficeHours } from "./OfficeHours"
 import { Handoffs } from "./Handoffs"
@@ -11,7 +11,13 @@ import { readableAccent } from "./theme"
 import { date, type CompanyBrand } from "./types"
 import { Measure } from "./ui"
 
-type Props = { setup: Setup; apply: Change; run: StaffAction; dirty: RefObject<boolean> }
+type Props = {
+  team: Board["team"]
+  setup: Setup
+  apply: Change
+  run: StaffAction
+  dirty: RefObject<boolean>
+}
 type Appearance = {
   version: 1
   brand: CompanyBrand
@@ -44,7 +50,7 @@ function styleOf(data: Configuration): Appearance {
   }
 }
 
-export function CompanyEditor({ setup, apply, run, dirty }: Props) {
+export function CompanyEditor({ setup, apply, run, dirty, team }: Props) {
   const [org, edit] = useState(setup.profile.organization)
   const [sites, setSites] = useState(org.domains.join("\n"))
   const [brand, setBrand] = useState(setup.profile.experience.brand)
@@ -384,7 +390,8 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
                 <select
                   value={org.channels[field] || ""}
                   onChange={(e) => {
-                    if (field === "crm" && e.target.value) schedule({ ...booking, internal: false })
+                    if (field === "crm" && e.target.value)
+                      schedule({ ...booking, internal: false, desk: null, buyerUpdates: false })
                     edit({ ...org, channels: { ...org.channels, [field]: e.target.value || null } })
                   }}
                 >
@@ -406,6 +413,7 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
           </p>
         </section>
         <OfficeHours
+          team={team}
           zone={brand.timeZone}
           booking={booking}
           ready={setup.inboxReady}
@@ -417,7 +425,7 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
           }}
           internal={(on) => {
             if (on) edit({ ...org, channels: { ...org.channels, crm: null } })
-            schedule({ ...booking, internal: on })
+            schedule({ ...booking, internal: on, ...(on ? {} : { desk: null, buyerUpdates: false }) })
             touch()
           }}
         />

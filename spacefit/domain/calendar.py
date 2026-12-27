@@ -4,13 +4,15 @@ from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, Field, model_validator
 
-from spacefit.domain.model import Value
+from spacefit.domain.model import Identifier, Value
 
 INBOX = "@inbox"
 Day = Annotated[int, Field(ge=1, le=7, strict=True)]
 
 
 class Booking(Value):
+    desk: Identifier | None = None
+    buyer_updates: bool = Field(default=False, strict=True)
     internal: bool = Field(default=False, strict=True)
     weekdays: tuple[Day, ...] = Field(default=(1, 2, 3, 4, 5, 6, 7), min_length=1, max_length=7)
     opens: int = Field(default=0, ge=0, le=1410, multiple_of=30, strict=True)
@@ -21,6 +23,8 @@ class Booking(Value):
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
+        if (self.desk or self.buyer_updates) and not self.internal:
+            raise ValueError("Уведомления требуют внутреннего приёма заявок")
         if self.opens >= self.closes:
             raise ValueError("Закрытие должно быть позже открытия")
         if self.notice_minutes >= self.days_ahead * 1440:
@@ -78,6 +82,7 @@ class Calendar(Value):
 
 
 class Slots(Value):
+    buyer_updates: bool = False
     version: int
     internal: bool
     time_zone: str

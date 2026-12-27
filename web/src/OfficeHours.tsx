@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { CalendarDays, X, Plus } from "lucide-react"
-import type { Booking } from "./catalogTypes"
+import type { Booking, Board } from "./catalogTypes"
 import { Measure } from "./ui"
 
 const days = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
@@ -11,6 +11,7 @@ function time(minute: number) {
 
 export function OfficeHours({
   booking,
+  team,
   change,
   zone,
   active,
@@ -19,6 +20,7 @@ export function OfficeHours({
   internal,
 }: {
   booking: Booking
+  team: Board["team"]
   change: (patch: Partial<Booking>) => void
   zone: string
   active: boolean
@@ -27,6 +29,8 @@ export function OfficeHours({
   internal: (on: boolean) => void
 }) {
   const [day, choose] = useState("")
+  const recipients = team.filter((member) => member.email && ["admin", "sales"].includes(member.role))
+  const missing = booking.desk && !recipients.some((member) => member.actor === booking.desk)
   const blocked = booking.closedDates
   const allowed = booking.weekdays
   return (
@@ -45,10 +49,53 @@ export function OfficeHours({
         Принимать заявки только в кабинете
       </label>
       {booking.internal ? (
-        <p>
-          Менеджеры увидят заявки в «Продажах». Свяжитесь с покупателем по подтверждённой почте. Передача
-          в CRM отключена.
-        </p>
+        <>
+          <p>Заявки появятся в «Продажах». Выберите, кому отправлять уведомления без передачи в CRM.</p>
+          <label>
+            Получатель новых заявок
+            <select
+              value={booking.desk || ""}
+              onChange={(event) => change({ desk: event.target.value || null })}
+            >
+              <option value="">Не отправлять письма сотрудникам</option>
+              {missing && (
+                <option disabled value={booking.desk!}>
+                  Доступ отозван. Выберите получателя
+                </option>
+              )}
+              {recipients.map((member) => (
+                <option key={member.actor} value={member.actor}>
+                  {member.email}
+                </option>
+              ))}
+            </select>
+          </label>
+          {missing && (
+            <p role="alert">
+              У сотрудника больше нет доступа. Отключите письма или выберите действующего получателя.
+            </p>
+          )}
+          {booking.desk && (
+            <p>
+              Сотрудник узнает о новых заявках и об отменах со стороны покупателя. Для просмотра
+              контактов потребуется вход.
+            </p>
+          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={booking.buyerUpdates}
+              onChange={(event) => change({ buyerUpdates: event.target.checked })}
+            />
+            Предлагать покупателю письма о встрече
+          </label>
+          {booking.buyerUpdates && (
+            <p>
+              Письма о подтверждении и отмене получат только покупатели, которые выбрали их в форме
+              записи.
+            </p>
+          )}
+        </>
       ) : crm ? (
         <p>Заявки появятся в кабинете и будут отправлены в выбранную CRM.</p>
       ) : (

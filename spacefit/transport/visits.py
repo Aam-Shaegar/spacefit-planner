@@ -78,6 +78,10 @@ def visit_routes(s: Services) -> APIRouter:
     def mine(scope: Buyer) -> tuple[Lead, ...]:
         return leads.repo.mine(scope)
 
+    @router.delete("/leads/{identifier}/notifications")
+    def silence(scope: Buyer, identifier: Identifier) -> Lead:
+        return leads.repo.silence(scope, identifier)
+
     @router.post("/leads/{identifier}/cancel")
     def cancel(scope: Buyer, identifier: Identifier, expected: Annotated[int, Query(ge=1)]) -> Lead:
         return leads.repo.decide(
@@ -103,6 +107,7 @@ def visit_routes(s: Services) -> APIRouter:
 
     @router.post("/sales/{identifier}/retry", status_code=202)
     def retry(scope: Sales, identifier: Identifier) -> Started:
+        s.accounts.throttle("retry/" + scope.actor, 30)
         return Started(id=leads.repo.retry(scope, identifier))
 
     @router.post("/hooks/crm/{org}/{channel}", openapi_extra=signed_body(Outcome))

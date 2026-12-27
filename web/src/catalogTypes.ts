@@ -16,6 +16,8 @@ export type Org = {
 export type Starter = Pick<Item, "kind" | "name" | "widthMm" | "depthMm" | "frontMm" | "marginMm">
 export type Defaults = { city: string; widthMm: number; items: Starter[] | null }
 export type Booking = {
+  buyerUpdates: boolean
+  desk: string | null
   internal: boolean
   weekdays: number[]
   opens: number

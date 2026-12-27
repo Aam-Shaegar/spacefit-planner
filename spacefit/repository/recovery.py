@@ -50,6 +50,8 @@ def inventory(conn: Connection) -> Inventory:
     tracked: tuple[str, ...] = TRACKED
     if any(change["file"] == "013_company.sql" for change in changes):
         tracked = (*tracked, "company_history", "company_images")
+    if any(change["file"] == "017_notices.sql" for change in changes):
+        tracked = (*tracked, "visit_notices")
     for table in tracked:
         item = conn.execute(
             sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))
@@ -180,6 +182,8 @@ class PgRecovery:
                 "rate_limits",
             ):
                 conn.execute(sql.SQL("DELETE FROM {}").format(sql.Identifier(table)))
+            if "015_staff_invites.sql" in state.changes:
+                conn.execute("DELETE FROM staff_invites")
             present = conn.execute("SELECT to_regclass('public.handoffs') AS name").fetchone()
             if present and present["name"]:
                 conn.execute(
@@ -187,6 +191,9 @@ class PgRecovery:
                 )
             if not keep_shares:
                 conn.execute("UPDATE shares SET revoked_at=now() WHERE revoked_at IS NULL")
+            if "017_notices.sql" in state.changes:
+                conn.execute("""UPDATE visit_notices SET state='skipped',lease=NULL,changed_at=now()
+                    WHERE state IN ('pending','sending')""")
             conn.execute(
                 "UPDATE jobs SET state='pending',ready_at=now(),lease=NULL WHERE state='running'"
             )

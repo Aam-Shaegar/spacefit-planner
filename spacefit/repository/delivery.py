@@ -9,6 +9,7 @@ from spacefit.domain.visits import CrmMessage, Pending, Receipt, Withdrawal
 from spacefit.repository.db import Connection, Database, audit, uid
 from spacefit.repository.identity import fingerprint
 from spacefit.repository.jobs import enqueue, lock_lease
+from spacefit.repository.notices import retry_notices
 from spacefit.repository.staff import staff
 from spacefit.service.errors import Conflict, Missing, Unavailable
 
@@ -161,6 +162,10 @@ class PgDelivery:
     def retry(self, scope: Scope, identifier: str) -> str:
         with self.db.transaction() as conn:
             staff(conn, scope, ("admin", "sales"))
+            notice = retry_notices(conn, scope, identifier)
+            if notice:
+                audit(conn, scope, "notice.retry", identifier)
+                return notice
             row = conn.execute(
                 """UPDATE jobs j SET state='pending',ready_at=now(),attempt=0,finished_at=NULL,error_code=NULL
                 FROM lead_events e JOIN leads l ON (l.org,l.id,l.revision)=(e.org,e.lead_id,e.revision)

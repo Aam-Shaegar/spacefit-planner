@@ -198,3 +198,28 @@ def crm(monkeypatch, request, mailbox):
         client.put("/api/v1/admin/organization", json=config).raise_for_status()
         assert client.get("/api/v1/leads/status").json()["enabled"]
         yield client, db, settings, partner, mailbox
+
+
+@pytest.fixture
+def inbox(monkeypatch, request, mailbox):
+    from secrets import token_urlsafe
+
+    from tests.test_company import SETUP, request_from
+    from tests.test_visits import LEADS, request_body
+
+    monkeypatch.setenv("SPACEFIT_CONTACT_KEY", token_urlsafe(34))
+    client, db, settings = request.getfixturevalue("operator")
+    profile = client.get(SETUP).json()
+    assert profile["inboxReady"] and not client.get(LEADS + "/status").json()["enabled"]
+    change = request_from(profile)
+    change["profile"]["experience"]["brand"]["timeZone"] = "Asia/Yekaterinburg"
+    change["profile"]["experience"]["booking"] = {
+        "internal": True,
+        "opens": 600,
+        "closes": 720,
+        "noticeMinutes": 60,
+        "daysAhead": 7,
+    }
+    client.put(SETUP, json=change).raise_for_status()
+    worker, body = request_body(client, db, settings)
+    return client, db, settings, worker, body

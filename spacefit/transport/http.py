@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from time import perf_counter
@@ -21,6 +22,7 @@ from spacefit.service.errors import (
     Unavailable,
 )
 from spacefit.service.identity import authorize
+from spacefit.service.notices import NoticeDelivery
 from spacefit.transport.billing import billing_routes
 from spacefit.transport.catalog import catalog_routes, stock_routes
 from spacefit.transport.company import company_routes
@@ -39,7 +41,12 @@ def policy(ancestor: str = "'none'") -> str:
 
 
 def create_app(
-    services: Services, origin: str, ready: Callable[[], bool], *, cookie: str = "sf_session"
+    services: Services,
+    origin: str,
+    ready: Callable[[], bool],
+    *,
+    cookie: str = "sf_session",
+    notices: NoticeDelivery | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -53,19 +60,33 @@ def create_app(
                     await asyncio.to_thread(services.telemetry.flush)
             await asyncio.to_thread(services.telemetry.flush)
 
-        task = asyncio.create_task(record())
+        async def deliver(dispatch: NoticeDelivery):
+            while not closed.is_set():
+                try:
+                    if await asyncio.to_thread(dispatch.once):
+                        continue
+                except Exception as error:
+                    logging.error("visit_notices=%s", type(error).__name__)
+                try:
+                    await asyncio.wait_for(closed.wait(), timeout=2)
+                except TimeoutError:
+                    continue
+
+        tasks = [asyncio.create_task(record())]
+        if notices:
+            tasks.append(asyncio.create_task(deliver(notices)))
         try:
             yield
         finally:
             closed.set()
-            await task
+            await asyncio.gather(*tasks)
 
     app = SpaceFitAPI(
         responses={
             "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
         },
         title="SpaceFit",
-        version="1.11.0",
+        version="1.12.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,

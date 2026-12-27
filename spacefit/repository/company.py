@@ -11,6 +11,7 @@ from spacefit.domain.company import (
 )
 from spacefit.domain.search import Scope
 from spacefit.repository.db import Connection, Database, audit, json_value
+from spacefit.repository.notices import withdraw_notices
 from spacefit.repository.staff import staff
 from spacefit.service.errors import BadInput, Conflict, Missing
 
@@ -195,6 +196,25 @@ class PgCompanies:
                 current.profile.organization.channels,
                 change.profile.organization.channels,
             )
+            desk = change.profile.experience.booking.desk
+            if (
+                desk
+                and not conn.execute(
+                    """SELECT 1 FROM org_roles r JOIN people p ON p.id=r.actor
+                WHERE r.org=%s AND r.actor=%s AND r.role IN ('admin','sales')
+                AND p.verified_at IS NOT NULL AND p.email IS NOT NULL FOR SHARE OF r""",
+                    (scope.org, desk),
+                ).fetchone()
+            ):
+                raise BadInput(
+                    "desk",
+                    "Выберите действующего менеджера или администратора с подтверждённой почтой",
+                )
+            previous = current.profile.experience.booking
+            if previous.desk and previous.desk != desk:
+                withdraw_notices(conn, scope.org, desk=previous.desk)
+            if previous.buyer_updates and not change.profile.experience.booking.buyer_updates:
+                withdraw_notices(conn, scope.org, buyers=True)
             digest = change.profile.experience.brand.logo
             if image is not None:
                 conn.execute(

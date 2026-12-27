@@ -27,6 +27,7 @@ class Contact(Value):
 
 
 class Submission(Choice):
+    updates: bool = Field(default=False, strict=True)
     email: EmailStr
     confirmation: Identifier | None = None
     consent: bool
@@ -36,6 +37,7 @@ class Submission(Choice):
 
 
 class Lead(Value):
+    updates: bool = False
     internal: bool = False
     time_zone: str = "UTC"
     id: Identifier
@@ -49,7 +51,12 @@ class Lead(Value):
     created_at: AwareDatetime
 
 
+NoticeState = Literal["pending", "sending", "sent", "skipped", "failed"]
+
+
 class Sale(Lead):
+    buyer_notice: NoticeState | None = None
+    desk_notice: NoticeState | None = None
     building: str = ""
     floor: int | None = None
     email: EmailStr | None

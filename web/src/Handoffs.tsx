@@ -73,7 +73,7 @@ export function Handoffs({ apply }: { apply: Change }) {
                 <b>{data.activity.running}</b>В работе
               </div>
               <div>
-                <b>{data.activity.deliveries}</b>Ожидают CRM
+                <b>{data.activity.deliveries}</b>Ожидают отправки
               </div>
               <div>
                 <b>{data.activity.meetings}</b>Открытые встречи

@@ -54,6 +54,7 @@ class LeadStore(Protocol):
         grant: str,
         channels: set[str],
     ) -> Lead: ...
+    def silence(self, scope: Scope, identifier: str) -> Lead: ...
     def mine(self, scope: Scope) -> tuple[Lead, ...]: ...
     def board(self, scope: Scope) -> tuple[Sale, ...]: ...
     def query(self, scope: Scope, filters: SalesQuery) -> SalesPage: ...
@@ -129,11 +130,12 @@ class LeadService:
             raise BadInput("consent", "Подтвердите передачу данных менеджеру")
         identifier = uuid4().hex
         grant = self.digest("lead/" + scope.org + "/" + identifier)
-        original = (
-            body.model_dump_json(exclude={"settings_version"})
-            if body.settings_version is None
-            else body.model_dump_json()
-        )
+        omitted: set[str] = set()
+        if body.settings_version is None:
+            omitted.add("settings_version")
+        if not body.updates:
+            omitted.add("updates")
+        original = body.model_dump_json(exclude=omitted)
         request_hash = sha256(original.encode()).hexdigest()
         return self.repo.submit(
             scope,

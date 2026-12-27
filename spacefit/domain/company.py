@@ -87,7 +87,14 @@ class SearchDefaults(Value):
 
 
 class Experience(Value):
-    booking: Booking = Booking()
+    booking: Booking = Field(
+        default=Booking(),
+        json_schema_extra={
+            "default": Booking().model_dump(
+                mode="json", by_alias=True, exclude={"desk", "buyer_updates"}
+            )
+        },
+    )
     brand: Brand = Brand()
     defaults: SearchDefaults = SearchDefaults()
 

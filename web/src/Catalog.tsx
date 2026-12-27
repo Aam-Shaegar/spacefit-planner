@@ -386,6 +386,7 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
                   <CompanyEditor
                     key={setup.version + "-" + reset}
                     setup={setup}
+                    team={data.team}
                     apply={apply}
                     run={run}
                     dirty={dirty}

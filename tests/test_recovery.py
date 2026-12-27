@@ -189,6 +189,20 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
                 VALUES('north','pending','fixture','suspend','north-42')"""
             )
             conn.execute(
+                """INSERT INTO staff_invites(org,id,email,role,digest,enrolling_session,sealed,setup_until)
+                VALUES('north','pending','admin@example.org','admin','sample','old-session','pending',now()+interval '10 minutes')"""
+            )
+            conn.execute(
+                """INSERT INTO leads(org,project,actor,id,request_key,request_hash,unit_id,plan_id,channel,consent_version,
+                appointment_at,stage,updates) VALUES('north','catalog','fixture','visit','key','hash','a12','p17-4','@inbox',1,
+                now()+interval '1 day','confirmed',true)"""
+            )
+            conn.execute(
+                """INSERT INTO visit_notices(org,lead_id,id,audience,stage,state,attempts,lease)
+                VALUES('north','visit','letter','buyer','confirmed','sending',1,'old-lease'),
+                ('north','visit','letter-2','buyer','cancelled','pending',0,NULL)"""
+            )
+            conn.execute(
                 "INSERT INTO sessions(digest,actor,org,expires_at) VALUES('sample','fixture','north',now()+interval '1 hour')"
             )
             conn.execute(
@@ -206,12 +220,19 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
                 "revoked_at"
             ]
             assert not conn.execute(
-                "SELECT 1 FROM sessions UNION SELECT 1 FROM challenges"
+                "SELECT 1 FROM sessions UNION SELECT 1 FROM challenges UNION SELECT 1 FROM staff_invites"
             ).fetchone()
             version = conn.execute(
                 "SELECT body FROM plan_revisions WHERE org='north' AND id='p17-4'"
             ).fetchone()
             assert version["body"]["id"] == "p17-4"
+            assert snapshot.counts["visit_notices"] == 2
+            assert (
+                conn.execute(
+                    "SELECT count(*) AS n FROM visit_notices WHERE state='skipped' AND lease IS NULL"
+                ).fetchone()["n"]
+                == 2
+            )
 
 
 def test_recovery_rejects_mixed_modes_before_handling_any_files(tmp_path):

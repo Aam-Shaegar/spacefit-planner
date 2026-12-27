@@ -26,8 +26,16 @@ const deliveryName = {
   failed: "Ошибка доставки",
   cancelled: "Снято",
 }
+const noticeStatus = {
+  pending: "В очереди",
+  sending: "Отправляется",
+  failed: "Сбой отправки",
+  sent: "Принято почтой",
+  skipped: "Пропущено",
+}
 type Stage = keyof typeof stageName
 type Lead = {
+  updates: boolean
   internal: boolean
   timeZone: string
   id: string
@@ -40,6 +48,8 @@ type Lead = {
   delivery: keyof typeof deliveryName
 }
 type Sale = Lead & {
+  deskNotice: keyof typeof noticeStatus | null
+  buyerNotice: keyof typeof noticeStatus | null
   building: string
   floor: number
   email: string
@@ -60,6 +70,7 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
   const [when, book] = useState("")
   const [slots, show] = useState<Slots>()
   const [consent, agree] = useState(false)
+  const [updates, subscribe] = useState(false)
   const [busy, wait] = useState(false)
   const [error, warn] = useState("")
   const [contact, availability] = useState<Availability>()
@@ -79,6 +90,7 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
   }
   const refreshTimes = async () => {
     agree(false)
+    subscribe(false)
     const free = await api<Slots>("/leads/slots", "POST", { unitId: unit.id, layoutId }, project)
     show(free)
     book(free.times[0] || "")
@@ -120,6 +132,7 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
         settingsVersion: slots?.version,
         consentVersion: 1,
         consent,
+        updates: !!slots?.buyerUpdates && updates,
       }
       const fingerprint = JSON.stringify(body)
       if (submission.current.data !== fingerprint)
@@ -160,7 +173,8 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
             <h3>{stageName[result.stage]}</h3>
             <p>
               {localDate(result)} · № {result.id.slice(0, 10)}. Менеджер получил адрес {email} для связи.
-              Проверяйте статус в разделе «Мои просмотры».
+              Проверяйте статус в разделе «Мои просмотры».{" "}
+              {result.updates && "Вы включили письма о подтверждении и отмене."}
             </p>
             <button className="primary" onClick={close}>
               <Check size={18} /> Понятно
@@ -269,6 +283,16 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
                       />
                       Согласен на передачу указанных данных для организации просмотра
                     </label>
+                    {slots?.buyerUpdates && (
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={updates}
+                          onChange={(event) => subscribe(event.target.checked)}
+                        />
+                        Письма о подтверждении и отмене просмотра
+                      </label>
+                    )}
                     <button className="primary" disabled={!when || !consent || busy}>
                       <CalendarCheck size={18} />
                       Отправить заявку
@@ -288,11 +312,12 @@ export function Visits({ project, close }: { project: string; close: () => void 
   const [rows, load] = useState<Lead[]>()
   const [error, warn] = useState("")
   const [busy, wait] = useState(false)
-  const refresh = async (row?: Lead) => {
+  const refresh = async (row?: Lead, stop = false) => {
     wait(true)
     warn("")
     try {
-      if (row)
+      if (row && stop) await api("/leads/" + row.id + "/notifications", "DELETE", undefined, project)
+      else if (row)
         await api("/leads/" + row.id + "/cancel?expected=" + row.revision, "POST", undefined, project)
       load(await api<Lead[]>("/leads", "GET", undefined, project))
     } catch (e) {
@@ -322,6 +347,16 @@ export function Visits({ project, close }: { project: string; close: () => void 
               {row.internal ? "В кабинете компании" : deliveryName[row.delivery]}
             </p>
             {row.stage === "confirmed" && <AddMeeting row={row} />}
+            {row.updates && ["requested", "confirm_stock", "confirmed"].includes(row.stage) && (
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => void refresh(row, true)}
+              >
+                Отключить письма об этой встрече
+              </button>
+            )}
             {["requested", "confirm_stock", "confirmed"].includes(row.stage) && (
               <details>
                 <summary>Отменить просмотр</summary>
@@ -562,8 +597,12 @@ export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
           <div className="staff-hint">
             <b>{row.internal ? "В кабинете компании" : deliveryName[row.delivery]}</b>
             <span>{row.deliveredAt ? date(row.deliveredAt) : "Попыток " + row.attempts}</span>
+            {row.deskNotice && <span>Менеджеру · {noticeStatus[row.deskNotice]}</span>}
+            {row.buyerNotice && <span>Покупателю · {noticeStatus[row.buyerNotice]}</span>}
           </div>
-          {row.delivery === "failed" && (
+          {(row.delivery === "failed" ||
+            row.deskNotice === "failed" ||
+            row.buyerNotice === "failed") && (
             <button
               className="secondary"
               onClick={() =>

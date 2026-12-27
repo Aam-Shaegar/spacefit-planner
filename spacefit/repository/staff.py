@@ -1,6 +1,7 @@
 from spacefit.domain.company import Brand, Experience
 from spacefit.domain.search import Scope
 from spacefit.repository.db import Connection, Database, audit, json_value, uid
+from spacefit.repository.notices import withdraw_notices
 from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing
 
 
@@ -68,6 +69,8 @@ def grant(conn: Connection, org: str, email: str, role: str | None, by: Scope | 
         (email=%s OR (issuer=%s AND %s) OR (issuer IS NULL AND %s))""",
         (org, email.casefold(), actor, role != "admin", role == "admin"),
     )
+    if role not in ("admin", "sales"):
+        withdraw_notices(conn, org, desk=actor)
     if role is None:
         conn.execute("DELETE FROM org_roles WHERE org=%s AND actor=%s", (org, actor))
     else:

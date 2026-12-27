@@ -34,6 +34,7 @@ from spacefit.repository.identity import PgIdentity
 from spacefit.repository.leads import PgLeads
 from spacefit.repository.management import PgManagement
 from spacefit.repository.monitoring import PgMonitoring
+from spacefit.repository.notices import PgNotices
 from spacefit.repository.operations import PgOperations
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
@@ -49,6 +50,7 @@ from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import Forbidden
 from spacefit.service.identity import IdentityService
 from spacefit.service.monitoring import Telemetry
+from spacefit.service.notices import NoticeDelivery
 from spacefit.service.operations import Operations
 from spacefit.service.partners import Profiles
 from spacefit.service.placement import PlacementService
@@ -188,7 +190,8 @@ def application(db: Database, settings: Settings) -> FastAPI:
     cookie = "sf_session"
     if isinstance(mail, PreviewMail):
         cookie += "_" + settings.origin.rsplit(":", 1)[1]
-    app = create_app(services, settings.origin, ready, cookie=cookie)
+    notices = NoticeDelivery(PgNotices(db), mail) if mail.host else None
+    app = create_app(services, settings.origin, ready, cookie=cookie, notices=notices)
     directory = Path(env.get("SPACEFIT_WEB", "web/dist"))
     if (directory / "index.html").is_file():
 
