@@ -130,6 +130,16 @@ class PgCompanies:
             current = current_settings(conn, scope, write=True)
             if current.version != change.expected_version:
                 raise Conflict(str(current.version))
+            if (
+                current.profile.organization.channels.crm
+                != change.profile.organization.channels.crm
+                and conn.execute(
+                    "SELECT 1 FROM trials WHERE org=%s AND stopped_at IS NULL LIMIT 1", (scope.org,)
+                ).fetchone()
+            ):
+                raise BadInput(
+                    "crm", "Остановите набор участников пилота перед сменой канала заявок"
+                )
             digest = change.profile.experience.brand.logo
             if image is not None:
                 conn.execute(

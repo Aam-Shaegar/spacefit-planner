@@ -106,3 +106,194 @@ dialog:has(.booking) {
 .staff-box p {
   overflow-wrap: anywhere;
 }
+
+.times,
+.office {
+  min-width: 0;
+}
+.times {
+  display: grid;
+  gap: 10px;
+}
+.time-heading,
+.add-meeting,
+.time-heading .link,
+.closed-dates,
+.day-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.time-heading {
+  justify-content: space-between;
+}
+.time-heading .link {
+  font-size: 13px;
+}
+.time-options,
+.weekday-group {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 0;
+}
+.time-options {
+  max-height: 278px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+}
+.weekday-group {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.time-options button,
+.weekday-group button,
+.day-tag {
+  border-radius: 10px;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 550;
+}
+.day-tag {
+  padding: 7px 12px;
+}
+.time-options button:hover,
+.weekday-group button:hover,
+.day-tag:hover {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--pale);
+}
+.time-options button[aria-pressed="true"],
+.weekday-group button[aria-pressed="true"] {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.closed-dates {
+  align-items: end;
+  gap: 12px;
+}
+.closed-dates > label {
+  flex: 1 1 160px;
+}
+.booking .company-links {
+  font-size: 12px;
+}
+.booking .form {
+  min-width: 0;
+}
+.booking {
+  grid-template-columns: minmax(0, 1fr);
+}
+.add-meeting {
+  justify-self: start;
+}
+@media (max-width: 620px) {
+  dialog:has(.booking) {
+    margin: auto;
+  }
+  .time-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-height: 236px;
+  }
+  .weekday-group {
+    gap: 4px;
+  }
+  .weekday-group button {
+    font-size: 12px;
+  }
+  .closed-dates > button {
+    width: 100%;
+  }
+}
+
+.sales-head,
+.sales-search,
+.sales-tabs,
+.sales-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sales-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sales-head h3 {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+}
+.sales-search input {
+  flex: 1;
+  min-width: 0;
+}
+.sales-tabs {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sales-tabs button {
+  font-size: 13px;
+  font-weight: 550;
+  padding: 9px 11px;
+  background: #f6f7fb;
+  color: #525d75;
+  border-radius: 10px;
+}
+.sales-tabs span {
+  font-size: 12px;
+  min-width: 21px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: white;
+  text-align: center;
+}
+.sales-tabs button[aria-pressed="true"] {
+  color: white;
+  background: var(--accent);
+}
+.sales-tabs button[aria-pressed="true"] span {
+  color: var(--accent);
+}
+.sales-tabs button:hover:not([aria-pressed="true"]) {
+  background: var(--pale);
+  color: var(--accent);
+}
+.sale-email {
+  justify-self: start;
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.sale-email:hover {
+  text-decoration: underline;
+}
+.sales-empty {
+  padding: 30px 18px;
+  font-size: 14px;
+  color: #535d72;
+  background: #f7f8fb;
+  border-radius: 14px;
+}
+@media (max-width: 620px) {
+  dialog:has(.booking) {
+    border-radius: 18px;
+  }
+  .sales-search {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sales-search input {
+    grid-column: 1/-1;
+  }
+  .sales-tabs button {
+    font-size: 12px;
+    padding: 8px;
+    gap: 6px;
+  }
+  .sales-head h3 {
+    font-size: 18px;
+  }
+}

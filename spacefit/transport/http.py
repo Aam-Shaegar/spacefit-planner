@@ -62,7 +62,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             "default": {"model": Failure, "description": "Ошибка запроса или зависимого сервиса"}
         },
         title="SpaceFit",
-        version="1.8.0",
+        version="1.9.0",
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,

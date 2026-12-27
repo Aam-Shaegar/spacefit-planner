@@ -31,6 +31,7 @@ class CompanyService:
         *,
         storage: bool,
         email: bool,
+        inbox_ready: bool,
         recognition: bool,
         development: bool,
         origin: str,
@@ -41,6 +42,7 @@ class CompanyService:
         self.payment = payment
         self.storage = storage
         self.email = email
+        self.inbox_ready = inbox_ready
         self.recognition = recognition
         self.development = development
         self.origin = origin
@@ -53,6 +55,7 @@ class CompanyService:
             payment=tuple(sorted(self.payment.available(scope.org))),
             storage=self.storage,
             email=self.email,
+            inbox_ready=self.inbox_ready,
             recognition=self.recognition,
             development=self.development,
         )
@@ -85,6 +88,13 @@ class CompanyService:
     def save(self, scope: Scope, change: ChangeSettings) -> Setup:
         profile = change.profile
         org = profile.organization
+        if profile.experience.booking.internal:
+            if org.channels.crm:
+                raise BadInput("crm", "Для приёма только в кабинете отключите передачу в CRM")
+            if not self.inbox_ready:
+                raise BadInput(
+                    "booking", "Для приёма заявок нужны SMTP и ключ подтверждения адреса"
+                )
         if not self.development and any(not o.startswith("https://") for o in org.domains):
             raise BadInput("domains", "В рабочем контуре виджет требует HTTPS")
         if self.origin in org.domains:

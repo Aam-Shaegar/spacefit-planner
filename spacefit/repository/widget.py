@@ -152,7 +152,9 @@ class PgWidgets(PgPilot):
             staff(conn, scope, ("admin",))
             if not conn.execute(
                 """SELECT 1 FROM complexes c JOIN organizations o ON o.id=c.org
-                WHERE c.org=%s AND c.id=%s AND c.active AND o.enabled AND cardinality(o.domains)>0 FOR SHARE OF c FOR KEY SHARE OF o""",
+                WHERE c.org=%s AND c.id=%s AND c.active AND o.enabled AND cardinality(o.domains)>0
+                AND o.channels->>'crm' IS NOT NULL AND NOT coalesce((o.experience #>> '{booking,internal}')::boolean,false)
+                FOR SHARE OF c,o""",
                 (scope.org, campaign.complex_id),
             ).fetchone():
                 raise BadInput(

@@ -58,7 +58,7 @@ def widget_routes(s: Services) -> APIRouter:
     @router.post("/admin/trials", status_code=201)
     def start(body: Campaign, scope: Admin) -> Started:
         state = s.leads.status(scope)
-        if not state.enabled or not state.email_ready:
+        if not state.enabled or not state.email_ready or state.internal:
             raise Unavailable(
                 "До начала эксперимента подключите CRM и почту для подтверждения записи"
             )

@@ -4,6 +4,7 @@ from secrets import randbelow
 from typing import Protocol
 from uuid import uuid4
 
+from spacefit.domain.calendar import INBOX, Calendar, Slots
 from spacefit.domain.search import Job, Scope
 from spacefit.domain.views import SessionInfo, Snapshot, Started
 from spacefit.domain.visits import (
@@ -18,9 +19,12 @@ from spacefit.domain.visits import (
     Proof,
     Receipt,
     Sale,
+    SalesPage,
+    SalesQuery,
     Submission,
     Withdrawal,
 )
+from spacefit.domain.widget import Choice
 from spacefit.service.access import Mailer
 from spacefit.service.errors import BadInput, Forbidden, Unavailable
 from spacefit.service.partners import Profiles
@@ -33,7 +37,10 @@ class Crm(Protocol):
 
 
 class LeadStore(Protocol):
-    def channel(self, org: str) -> str | None: ...
+    def calendar(self, org: str) -> Calendar: ...
+    def slots(
+        self, scope: Scope, info: SessionInfo, choice: Choice, channels: set[str]
+    ) -> Slots: ...
     def challenge(self, scope: Scope, identifier: str, address: str, digest: str) -> None: ...
     def verify(self, scope: Scope, identifier: str, digest: str) -> Contact | None: ...
     def submit(
@@ -49,6 +56,7 @@ class LeadStore(Protocol):
     ) -> Lead: ...
     def mine(self, scope: Scope) -> tuple[Lead, ...]: ...
     def board(self, scope: Scope) -> tuple[Sale, ...]: ...
+    def query(self, scope: Scope, filters: SalesQuery) -> SalesPage: ...
     def layout(self, scope: Scope, identifier: str) -> Snapshot: ...
     def decide(
         self, scope: Scope, identifier: str, decision: Decision, buyer: bool = False
@@ -70,18 +78,31 @@ class LeadService:
         self.secret = secret.encode()
         self.mail = mail
         self.email_ready = email_ready
+        self.inbox_ready = email_ready and len(secret) >= 32
 
     def digest(self, value: str) -> str:
         return hmac.digest(self.secret, value.encode(), "sha256").hex()
 
+    def channels(self, org: str) -> set[str]:
+        channels = self.profiles.available(org)
+        if self.inbox_ready:
+            channels.add(INBOX)
+        return channels
+
+    def slots(self, scope: Scope, info: SessionInfo, choice: Choice) -> Slots:
+        return self.repo.slots(scope, info, choice, self.channels(scope.org))
+
     def status(self, scope: Scope) -> ChannelStatus:
-        channel = self.repo.channel(scope.org)
+        channel = self.repo.calendar(scope.org).channel
         return ChannelStatus(
-            enabled=channel in self.profiles.available(scope.org), email_ready=self.email_ready
+            enabled=channel in self.channels(scope.org),
+            email_ready=self.email_ready,
+            internal=channel == INBOX,
         )
 
     def send(self, scope: Scope, email: str) -> Started:
-        if not self.status(scope).enabled or not self.email_ready:
+        calendar = self.repo.calendar(scope.org)
+        if calendar.channel not in self.channels(scope.org) or not self.email_ready:
             raise Unavailable("Почта или приём заявок не подключены")
         identifier = uuid4().hex
         code = f"{randbelow(1000000):06d}"
@@ -90,7 +111,7 @@ class LeadService:
         )
         self.mail.send(
             email,
-            "Подтверждение почты для просмотра",
+            calendar.title + " · Подтверждение почты для просмотра",
             f"Код {code} действует 10 минут. Никому его не сообщайте. Если вы не запрашивали просмотр, проигнорируйте письмо.",
         )
         return Started(id=identifier)
@@ -108,7 +129,12 @@ class LeadService:
             raise BadInput("consent", "Подтвердите передачу данных менеджеру")
         identifier = uuid4().hex
         grant = self.digest("lead/" + scope.org + "/" + identifier)
-        request_hash = sha256(body.model_dump_json().encode()).hexdigest()
+        original = (
+            body.model_dump_json(exclude={"settings_version"})
+            if body.settings_version is None
+            else body.model_dump_json()
+        )
+        request_hash = sha256(original.encode()).hexdigest()
         return self.repo.submit(
             scope,
             info,
@@ -117,7 +143,7 @@ class LeadService:
             request_hash,
             identifier,
             grant,
-            self.profiles.available(scope.org),
+            self.channels(scope.org),
         )
 
 

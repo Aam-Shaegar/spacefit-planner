@@ -98,6 +98,7 @@ def mailbox(root: Path) -> Iterator[dict[str, str]]:
         server.start()
         yield {
             "SPACEFIT_SMTP_HOST": "127.0.0.1",
+            "SPACEFIT_CONTACT_KEY": token_urlsafe(34),
             "SPACEFIT_SMTP_TLS": "0",
             "SPACEFIT_SMTP_PORT": str(port),
         }

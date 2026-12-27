@@ -4,6 +4,7 @@ import { api, download } from "./api"
 import { BrandMark } from "./Brand"
 import type { Change, Configuration, Defaults, Org, Setup } from "./catalogTypes"
 import { DefaultsEditor } from "./DefaultsEditor"
+import { OfficeHours } from "./OfficeHours"
 import { Handoffs } from "./Handoffs"
 import type { StaffAction } from "./Staff"
 import { readableAccent } from "./theme"
@@ -47,6 +48,7 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
   const [org, edit] = useState(setup.profile.organization)
   const [sites, setSites] = useState(org.domains.join("\n"))
   const [brand, setBrand] = useState(setup.profile.experience.brand)
+  const [booking, schedule] = useState(setup.profile.experience.booking)
   const [defaults, search] = useState(setup.profile.experience.defaults)
   const [image, show] = useState(setup.image)
   const [draft, title] = useState("")
@@ -75,6 +77,7 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
     setSites(data.profile.organization.domains.join("\n"))
     setBrand(data.profile.experience.brand)
     search(data.profile.experience.defaults)
+    schedule(data.profile.experience.booking)
     show(data.image)
     title(data.version === setup.version ? "" : "Из версии " + data.version)
     touch(data.version !== setup.version)
@@ -108,7 +111,7 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
             const domains = sites.split(/\s+/).filter(Boolean)
             const result = await api<Setup>("/admin/setup", "PUT", {
               expectedVersion: setup.version,
-              profile: { organization: { ...org, domains }, experience: { brand, defaults } },
+              profile: { organization: { ...org, domains }, experience: { brand, defaults, booking } },
               image: brand.logo ? undefined : image,
             })
             touch(false)
@@ -380,9 +383,10 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
                 {field === "crm" ? "CRM" : "Оплата"}
                 <select
                   value={org.channels[field] || ""}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    if (field === "crm" && e.target.value) schedule({ ...booking, internal: false })
                     edit({ ...org, channels: { ...org.channels, [field]: e.target.value || null } })
-                  }
+                  }}
                 >
                   <option value="">Отключено</option>
                   {org.channels[field] && !setup[field].includes(org.channels[field]) && (
@@ -401,6 +405,22 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
             Здесь доступны только подключения этой организации. Адреса и ключи настраиваются на сервере.
           </p>
         </section>
+        <OfficeHours
+          zone={brand.timeZone}
+          booking={booking}
+          ready={setup.inboxReady}
+          crm={!!org.channels.crm}
+          active={booking.internal || !!org.channels.crm}
+          change={(patch) => {
+            schedule({ ...booking, ...patch })
+            touch()
+          }}
+          internal={(on) => {
+            if (on) edit({ ...org, channels: { ...org.channels, crm: null } })
+            schedule({ ...booking, internal: on })
+            touch()
+          }}
+        />
         <section className="staff-box">
           <h3>Тариф для компании</h3>
           <label>
@@ -478,7 +498,10 @@ export function CompanyEditor({ setup, apply, run, dirty }: Props) {
               Сбросить
             </button>
           )}
-          <button className="primary" disabled={!changed}>
+          <button
+            className="primary"
+            disabled={!changed || booking.noticeMinutes >= booking.daysAhead * 1440}
+          >
             <Save size={16} />
             Сохранить настройки
           </button>

@@ -658,6 +658,78 @@
         "title": "Board",
         "type": "object"
       },
+      "Booking": {
+        "additionalProperties": false,
+        "properties": {
+          "closedDates": {
+            "default": [],
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "maxItems": 366,
+            "title": "Closeddates",
+            "type": "array"
+          },
+          "closes": {
+            "default": 1440,
+            "maximum": 1440.0,
+            "minimum": 30.0,
+            "multipleOf": 30.0,
+            "title": "Closes",
+            "type": "integer"
+          },
+          "daysAhead": {
+            "default": 60,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Daysahead",
+            "type": "integer"
+          },
+          "internal": {
+            "default": false,
+            "title": "Internal",
+            "type": "boolean"
+          },
+          "noticeMinutes": {
+            "default": 10,
+            "maximum": 20160.0,
+            "minimum": 10.0,
+            "title": "Noticeminutes",
+            "type": "integer"
+          },
+          "opens": {
+            "default": 0,
+            "maximum": 1410.0,
+            "minimum": 0.0,
+            "multipleOf": 30.0,
+            "title": "Opens",
+            "type": "integer"
+          },
+          "weekdays": {
+            "default": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "items": {
+              "maximum": 7.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Weekdays",
+            "type": "array"
+          }
+        },
+        "title": "Booking",
+        "type": "object"
+      },
       "Brand": {
         "additionalProperties": false,
         "properties": {
@@ -915,6 +987,11 @@
           },
           "enabled": {
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "internal": {
+            "default": false,
+            "title": "Internal",
             "type": "boolean"
           }
         },
@@ -1814,6 +1891,26 @@
       "Experience": {
         "additionalProperties": false,
         "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/Booking",
+            "default": {
+              "closedDates": [],
+              "closes": 1440,
+              "daysAhead": 60,
+              "internal": false,
+              "noticeMinutes": 10,
+              "opens": 0,
+              "weekdays": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7
+              ]
+            }
+          },
           "brand": {
             "$ref": "#/components/schemas/Brand",
             "default": {
@@ -2780,6 +2877,11 @@
             "title": "Id",
             "type": "string"
           },
+          "internal": {
+            "default": false,
+            "title": "Internal",
+            "type": "boolean"
+          },
           "layoutId": {
             "anyOf": [
               {
@@ -2811,6 +2913,11 @@
               "cancelled"
             ],
             "title": "Stage",
+            "type": "string"
+          },
+          "timeZone": {
+            "default": "UTC",
+            "title": "Timezone",
             "type": "string"
           },
           "unitId": {
@@ -5078,6 +5185,11 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "building": {
+            "default": "",
+            "title": "Building",
+            "type": "string"
+          },
           "canView": {
             "title": "Canview",
             "type": "boolean"
@@ -5138,10 +5250,26 @@
             ],
             "title": "Email"
           },
+          "floor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor"
+          },
           "id": {
             "pattern": "^[a-zA-Z0-9_-]{1,80}$",
             "title": "Id",
             "type": "string"
+          },
+          "internal": {
+            "default": false,
+            "title": "Internal",
+            "type": "boolean"
           },
           "layoutId": {
             "anyOf": [
@@ -5192,6 +5320,11 @@
             "title": "Stage",
             "type": "string"
           },
+          "timeZone": {
+            "default": "UTC",
+            "title": "Timezone",
+            "type": "string"
+          },
           "unitId": {
             "pattern": "^[a-zA-Z0-9_-]{1,80}$",
             "title": "Unitid",
@@ -5218,6 +5351,92 @@
           "canView"
         ],
         "title": "Sale",
+        "type": "object"
+      },
+      "SalesPage": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Sale"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "total",
+          "waiting",
+          "confirmed",
+          "completed",
+          "failed",
+          "offset"
+        ],
+        "title": "SalesPage",
+        "type": "object"
+      },
+      "SalesQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 25,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "query": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Query",
+            "type": "string"
+          },
+          "stage": {
+            "default": "all",
+            "enum": [
+              "all",
+              "waiting",
+              "confirmed",
+              "completed",
+              "failed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "title": "SalesQuery",
         "type": "object"
       },
       "ScaleEstimate": {
@@ -5740,6 +5959,11 @@
             ],
             "title": "Image"
           },
+          "inboxReady": {
+            "default": false,
+            "title": "Inboxready",
+            "type": "boolean"
+          },
           "payment": {
             "items": {
               "pattern": "^[a-zA-Z0-9_-]{1,80}$",
@@ -5863,6 +6087,39 @@
           "expiresAt"
         ],
         "title": "Shared",
+        "type": "object"
+      },
+      "Slots": {
+        "additionalProperties": false,
+        "properties": {
+          "internal": {
+            "title": "Internal",
+            "type": "boolean"
+          },
+          "timeZone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "times": {
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Times",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "internal",
+          "timeZone",
+          "times"
+        ],
+        "title": "Slots",
         "type": "object"
       },
       "Snapshot": {
@@ -6492,6 +6749,18 @@
               }
             ],
             "title": "Layoutid"
+          },
+          "settingsVersion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settingsversion"
           },
           "unitId": {
             "pattern": "^[a-zA-Z0-9_-]{1,80}$",
@@ -7260,7 +7529,7 @@
   },
   "info": {
     "title": "SpaceFit",
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10532,6 +10801,63 @@
         "summary": "Submit"
       }
     },
+    "/api/v1/leads/slots": {
+      "post": {
+        "operationId": "availability_api_v1_leads_slots_post",
+        "parameters": [
+          {
+            "description": "Идентификатор проекта. По умолчанию используется первый доступный.",
+            "in": "header",
+            "name": "X-Project-Id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Slots"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          },
+          {
+            "Widget": []
+          }
+        ],
+        "summary": "Availability"
+      }
+    },
     "/api/v1/leads/status": {
       "get": {
         "operationId": "status_api_v1_leads_status_get",
@@ -11124,6 +11450,49 @@
           }
         ],
         "summary": "Board"
+      }
+    },
+    "/api/v1/sales/query": {
+      "post": {
+        "operationId": "list_visits_api_v1_sales_query_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SalesQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            },
+            "description": "Ошибка запроса или зависимого сервиса"
+          }
+        },
+        "security": [
+          {
+            "Browser": []
+          }
+        ],
+        "summary": "List Visits"
       }
     },
     "/api/v1/sales/{identifier}": {

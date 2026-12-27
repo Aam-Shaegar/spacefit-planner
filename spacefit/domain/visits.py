@@ -32,9 +32,12 @@ class Submission(Choice):
     consent: bool
     consent_version: Literal[1]
     appointment_at: AwareDatetime
+    settings_version: int | None = Field(default=None, ge=0, strict=True)
 
 
 class Lead(Value):
+    internal: bool = False
+    time_zone: str = "UTC"
     id: Identifier
     unit_id: Identifier
     plan_id: Identifier
@@ -47,6 +50,8 @@ class Lead(Value):
 
 
 class Sale(Lead):
+    building: str = ""
+    floor: int | None = None
     email: EmailStr | None
     delivered_at: AwareDatetime | None
     crm_id: Identifier | None
@@ -55,6 +60,23 @@ class Sale(Lead):
     attempts: int
     operator: Identifier | None
     can_view: bool
+
+
+class SalesQuery(Value):
+    query: str = Field(default="", max_length=128)
+    stage: Literal["all", "waiting", "confirmed", "completed", "failed"] = "all"
+    offset: int = Field(default=0, ge=0, le=2_147_483_647, strict=True)
+    limit: int = Field(default=25, ge=1, le=100, strict=True)
+
+
+class SalesPage(Value):
+    rows: tuple[Sale, ...]
+    total: int
+    waiting: int
+    confirmed: int
+    completed: int
+    failed: int
+    offset: int
 
 
 class Decision(Value):
@@ -125,5 +147,6 @@ class Pending(Value):
 
 
 class ChannelStatus(Value):
+    internal: bool = False
     enabled: bool
     email_ready: bool

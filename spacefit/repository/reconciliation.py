@@ -3,6 +3,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from spacefit.domain.calendar import INBOX
 from spacefit.domain.reconciliation import Difference, Register
 
 
@@ -17,8 +18,8 @@ def registers(dsn: str, org: str) -> tuple[Register, list[Difference]]:
             l.erased_at IS NOT NULL AS withdrawn,e.delivered_at
             FROM leads l LEFT JOIN lead_events a ON (a.org,a.lead_id,a.revision)=(l.org,l.id,l.revision)
             LEFT JOIN events e ON (e.org,e.id)=(a.org,a.event_id)
-            WHERE l.org=%s ORDER BY l.id""",
-            (org,),
+            WHERE l.org=%s AND l.channel<>%s ORDER BY l.id""",
+            (org, INBOX),
         ).fetchall()
         orders = conn.execute(
             """

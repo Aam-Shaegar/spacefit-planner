@@ -2,7 +2,8 @@ import "./visits.css"
 import { CompanyLinks } from "./Brand"
 import { useEffect, useRef, useState } from "react"
 import { CalendarCheck, Check, Mail } from "lucide-react"
-import { api, message } from "./api"
+import { Calendar, AddMeeting, localDate, type Slots } from "./Calendar"
+import { api, message, RequestError } from "./api"
 import { announce } from "./frame"
 import { Busy, Modal, Notice } from "./ui"
 import { type Session, type Unit, type Started, date, price, uuid } from "./types"
@@ -27,6 +28,8 @@ const deliveryName = {
 }
 type Stage = keyof typeof stageName
 type Lead = {
+  internal: boolean
+  timeZone: string
   id: string
   unitId: string
   planId: string
@@ -37,6 +40,8 @@ type Lead = {
   delivery: keyof typeof deliveryName
 }
 type Sale = Lead & {
+  building: string
+  floor: number
   email: string
   crmId: string | null
   minutes: number
@@ -47,16 +52,13 @@ type Sale = Lead & {
 }
 type Props = { user: Session; project: string; unit: Unit; layoutId?: string; close: () => void }
 type Availability = { enabled: boolean; emailReady: boolean }
-function slot() {
-  const local = new Date(Math.ceil((Date.now() + 86400000) / 1800000) * 1800000)
-  return new Date(local.valueOf() - local.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-}
 export function Visit({ user, project, unit, layoutId, close }: Props) {
   const [email, fill] = useState(user.email || "")
   const [challenge, sent] = useState("")
   const [confirmation, confirm] = useState("")
   const [code, enter] = useState("")
-  const [when, book] = useState(slot)
+  const [when, book] = useState("")
+  const [slots, show] = useState<Slots>()
   const [consent, agree] = useState(false)
   const [busy, wait] = useState(false)
   const [error, warn] = useState("")
@@ -75,11 +77,19 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
       wait(false)
     }
   }
+  const refreshTimes = async () => {
+    agree(false)
+    const free = await api<Slots>("/leads/slots", "POST", { unitId: unit.id, layoutId }, project)
+    show(free)
+    book(free.times[0] || "")
+  }
   const check = () =>
     void handle(async () => {
       await api("/choices", "POST", { unitId: unit.id, layoutId }, project)
       announce("selected", unit.id)
-      availability(await api<Availability>("/leads/status", "GET", undefined, project))
+      const status = await api<Availability>("/leads/status", "GET", undefined, project)
+      if (status.enabled && (status.emailReady || user.email)) await refreshTimes()
+      availability(status)
     })
   useEffect(check, [])
   const send = () =>
@@ -107,13 +117,24 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
         email,
         confirmation: confirmation || null,
         appointmentAt: new Date(when).toISOString(),
+        settingsVersion: slots?.version,
         consentVersion: 1,
         consent,
       }
       const fingerprint = JSON.stringify(body)
       if (submission.current.data !== fingerprint)
         submission.current = { data: fingerprint, key: uuid() }
-      save(await api<Lead>("/leads", "POST", body, project, submission.current.key))
+      try {
+        save(await api<Lead>("/leads", "POST", body, project, submission.current.key))
+      } catch (e) {
+        if (e instanceof RequestError && (e.status === 409 || e.status === 422)) {
+          await refreshTimes()
+          throw Error(
+            "Расписание изменилось. Выберите свободное время и подтвердите передачу данных ещё раз.",
+          )
+        }
+        throw e
+      }
       announce("submitted")
     })
   return (
@@ -138,8 +159,8 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
           <>
             <h3>{stageName[result.stage]}</h3>
             <p>
-              {date(result.appointmentAt)} · № {result.id.slice(0, 10)}. Дождитесь подтверждения
-              менеджера на почту {email}.
+              {localDate(result)} · № {result.id.slice(0, 10)}. Менеджер получил адрес {email} для связи.
+              Проверяйте статус в разделе «Мои просмотры».
             </p>
             <button className="primary" onClick={close}>
               <Check size={18} /> Понятно
@@ -152,10 +173,7 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
             </button>
           )
         ) : !contact.enabled || (!contact.emailReady && !user.email) ? (
-          <p>
-            Квартира выбрана. Запись через сайт пока не подключена. Уточните время просмотра в отделе
-            продаж застройщика.
-          </p>
+          <p>Квартира выбрана. Онлайн-запись пока отключена. Уточните время у менеджера компании.</p>
         ) : (
           <form
             className="form"
@@ -169,94 +187,94 @@ export function Visit({ user, project, unit, layoutId, close }: Props) {
             {unit.stale && (
               <p className="note">Остатки не обновлялись больше суток. Менеджер подтвердит наличие.</p>
             )}
-            <label>
-              Электронная почта
-              <input
-                type="email"
-                autoComplete="email"
-                required
-                readOnly={verified || !!challenge}
-                value={email}
-                onChange={(e) => fill(e.target.value)}
+            {slots && (
+              <Calendar
+                slots={slots}
+                busy={busy}
+                value={when}
+                change={(moment) => {
+                  book(moment)
+                  agree(false)
+                }}
+                refresh={() => void handle(refreshTimes)}
               />
-            </label>
-            {!verified ? (
-              challenge ? (
-                <>
-                  <label>
-                    Код из письма
-                    <input
-                      inputMode="numeric"
-                      pattern="[0-9]{6}"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      required
-                      value={code}
-                      onChange={(e) => enter(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    className="link"
-                    type="button"
-                    onClick={() => {
-                      sent("")
-                      enter("")
-                      warn("")
-                    }}
-                  >
-                    Изменить почту или запросить другой код
-                  </button>
-                  <button className="primary" disabled={busy}>
-                    Подтвердить адрес
-                  </button>
-                </>
-              ) : (
-                <button className="primary" disabled={busy}>
-                  <Mail size={17} />
-                  Получить код для записи
-                </button>
-              )
-            ) : (
+            )}
+            {!!when && (
               <>
                 <label>
-                  Желаемое время просмотра
+                  Электронная почта
                   <input
-                    type="datetime-local"
-                    value={when}
+                    type="email"
+                    autoComplete="email"
                     required
-                    step={1800}
-                    onChange={(e) => {
-                      book(e.target.value)
-                      agree(false)
-                    }}
+                    readOnly={verified || !!challenge}
+                    value={email}
+                    onChange={(e) => fill(e.target.value)}
                   />
                 </label>
-                <p className="small">
-                  Часовой пояс · {Intl.DateTimeFormat().resolvedOptions().timeZone}. Шаг 30 минут. Запись
-                  на 60 дней вперёд.
-                </p>
-                <p>
-                  Менеджеру «{user.name}» и в CRM передадим подтверждённую почту, номер квартиры, план,
-                  время, номер заявки и отметку о согласии.{" "}
-                  {layoutId
-                    ? "Также передадим временную ссылку на эту расстановку с размерами мебели, действующую до 72 часов. "
-                    : ""}
-                  Ваши загруженные файлы останутся в проекте.
-                </p>
-                <Notice />
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={consent}
-                    required
-                    onChange={(e) => agree(e.target.checked)}
-                  />
-                  Согласен на передачу указанных данных для организации просмотра
-                </label>
-                <button className="primary" disabled={!consent || busy}>
-                  <CalendarCheck size={18} />
-                  Отправить заявку
-                </button>
+                {!verified ? (
+                  challenge ? (
+                    <>
+                      <label>
+                        Код из письма
+                        <input
+                          inputMode="numeric"
+                          pattern="[0-9]{6}"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          required
+                          value={code}
+                          onChange={(e) => enter(e.target.value)}
+                        />
+                      </label>
+                      <button
+                        className="link"
+                        type="button"
+                        onClick={() => {
+                          sent("")
+                          enter("")
+                          warn("")
+                        }}
+                      >
+                        Изменить почту или запросить другой код
+                      </button>
+                      <button className="primary" disabled={busy}>
+                        Подтвердить адрес
+                      </button>
+                    </>
+                  ) : (
+                    <button className="primary" disabled={busy}>
+                      <Mail size={17} />
+                      Получить код для записи
+                    </button>
+                  )
+                ) : (
+                  <>
+                    <p>
+                      Менеджеру «{user.site?.brand.title || user.name}»
+                      {slots?.internal ? "" : " и в CRM"} передадим подтверждённую почту, номер квартиры,
+                      план, время, номер заявки и отметку о согласии.{" "}
+                      {layoutId
+                        ? "Менеджер получит временный доступ к этой расстановке с размерами мебели на срок до 72 часов. "
+                        : ""}
+                      Ваши загруженные файлы останутся в проекте.
+                    </p>
+                    <Notice />
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={consent}
+                        required
+                        onChange={(e) => agree(e.target.checked)}
+                      />
+                      Согласен на передачу указанных данных для организации просмотра
+                    </label>
+                    <button className="primary" disabled={!when || !consent || busy}>
+                      <CalendarCheck size={18} />
+                      Отправить заявку
+                    </button>
+                  </>
+                )}
               </>
             )}
           </form>
@@ -297,11 +315,13 @@ export function Visits({ project, close }: { project: string; close: () => void 
         {rows?.map((row) => (
           <div className="staff-box" key={row.id}>
             <strong>
-              Квартира {row.unitId} · {date(row.appointmentAt)}
+              Квартира {row.unitId} · {localDate(row)}
             </strong>
             <p>
-              {stageName[row.stage]} · {deliveryName[row.delivery]}
+              {stageName[row.stage]} ·{" "}
+              {row.internal ? "В кабинете компании" : deliveryName[row.delivery]}
             </p>
+            {row.stage === "confirmed" && <AddMeeting row={row} />}
             {["requested", "confirm_stock", "confirmed"].includes(row.stage) && (
               <details>
                 <summary>Отменить просмотр</summary>
@@ -428,87 +448,171 @@ export function Sales({ run, busy, close, feedback }: PanelProps) {
     </Modal>
   )
 }
+const tabs = {
+  all: "Все",
+  waiting: "Ожидают ответа",
+  confirmed: "Подтверждены",
+  completed: "Завершены",
+  failed: "Сбой доставки",
+}
+type Group = keyof typeof tabs
+type SalesPage = Record<Exclude<Group, "all">, number> & { rows: Sale[]; offset: number; total: number }
+const limit = 25
+
 export function SalesList({ run, busy }: Pick<PanelProps, "run" | "busy">) {
-  const [rows, setRows] = useState<Sale[]>([])
+  const [page, show] = useState<SalesPage>()
   const [current, edit] = useState<Sale>()
   const [layout, open] = useState<Snapshot>()
   const [filter, search] = useState("")
-  const refresh = async () => setRows(await api<Sale[]>("/sales"))
+  const [terms, keep] = useState({ query: "", stage: "all" as Group })
+  const refresh = async (next = terms, offset = page?.offset || 0) => {
+    const data = await api<SalesPage>("/sales/query", "POST", { ...next, offset, limit })
+    keep(next)
+    show(data)
+  }
   useEffect(() => {
-    void run(refresh)
+    void run(() => refresh())
   }, [])
-  const failures = rows.filter((row) => row.delivery === "failed")
+  const query = (stage: Group, text = filter) =>
+    void run(() => refresh({ stage, query: text.trim() }, 0))
+  const total = page ? page.waiting + page.confirmed + page.completed : 0
   return (
     <>
-      {!!failures.length && (
-        <p role="alert">
-          Требуют повторной доставки · {failures.length}. Проверьте подключение CRM и повторите отправку.
-        </p>
-      )}
-      <div className="staff-pair">
-        <input
-          type="search"
-          placeholder="Квартира, почта, заявка или встреча"
-          aria-label="Найти заявку"
-          value={filter}
-          onChange={(e) => search(e.target.value)}
-        />
-        <button className="secondary" disabled={busy} onClick={() => void run(refresh)}>
+      <div className="sales-head">
+        <h3>Заявки на просмотр</h3>
+        <button className="secondary" disabled={busy} onClick={() => void run(() => refresh())}>
           Обновить заявки
         </button>
       </div>
-      {!busy && !rows.length && <p>Заявок пока нет.</p>}
-      {rows
-        .filter((row) =>
-          [row.id, row.email, row.unitId, row.crmId]
-            .join(" ")
-            .toLowerCase()
-            .includes(filter.trim().toLowerCase()),
-        )
-        .map((row) => (
-          <div key={row.id} className="staff-row">
-            <div className="staff-grow">
-              <strong>
-                {row.unitId} · {date(row.appointmentAt)}
-              </strong>
-              <span>{row.email}</span>
-              <span>
-                {stageName[row.stage]} · Заявка {row.id.slice(0, 10)}
-              </span>
-            </div>
-            <div className="staff-hint">
-              <b>{deliveryName[row.delivery]}</b>
-              <span>{row.deliveredAt ? date(row.deliveredAt) : "Попыток " + row.attempts}</span>
-            </div>
-            {row.delivery === "failed" && (
-              <button
-                className="secondary"
-                onClick={() =>
-                  void run(async () => {
-                    await api("/sales/" + row.id + "/retry", "POST")
-                    await refresh()
-                    return "Повторная отправка запланирована"
-                  })
-                }
-              >
-                Повторить
-              </button>
-            )}
-            {row.canView && (
-              <button
-                className="link"
-                onClick={() =>
-                  void run(async () => open(await api<Snapshot>("/sales/" + row.id + "/layout")))
-                }
-              >
-                Схема
-              </button>
-            )}
-            <button className="secondary" onClick={() => edit(row)}>
-              Встреча
+      <form
+        className="sales-search"
+        onSubmit={(event) => {
+          event.preventDefault()
+          query(terms.stage)
+        }}
+      >
+        <input
+          type="search"
+          maxLength={128}
+          placeholder="Комплекс, квартира, почта, заявка или встреча"
+          aria-label="Найти заявку"
+          value={filter}
+          onChange={(event) => search(event.target.value)}
+        />
+        {(terms.query || filter) && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              search("")
+              query(terms.stage, "")
+            }}
+          >
+            Очистить
+          </button>
+        )}
+        <button className="secondary">Найти</button>
+      </form>
+      {page && (
+        <div className="sales-tabs" aria-label="Статус заявки" role="group">
+          {Object.entries(tabs).map(([id, label]) => (
+            <button
+              key={id}
+              disabled={busy}
+              aria-pressed={terms.stage === id}
+              onClick={() => query(id as Group)}
+            >
+              {label}
+              <span>{id === "all" ? total : page[id as Exclude<Group, "all">]}</span>
             </button>
+          ))}
+        </div>
+      )}
+      {!!page?.failed && (
+        <p role="alert">
+          Требуют повторной доставки · {page.failed}. Проверьте подключение CRM и повторите отправку.
+        </p>
+      )}
+      {page && !busy && !page.rows.length && (
+        <p className="sales-empty">
+          {terms.query || terms.stage !== "all"
+            ? "Нет подходящих заявок. Смените фильтр или очистите поиск."
+            : "Заявок пока нет. Здесь появятся подтверждённые адреса и выбранное время просмотра."}
+        </p>
+      )}
+      {page?.rows.map((row) => (
+        <div key={row.id} className="staff-row">
+          <div className="staff-grow">
+            <strong>
+              {row.unitId} · {localDate(row)}
+            </strong>
+            <span>
+              {row.building} · {row.floor} эт.
+            </span>
+            <a
+              className="sale-email"
+              href={"mailto:" + encodeURIComponent(row.email).replace("%40", "@")}
+            >
+              {row.email}
+            </a>
+            <span>
+              {stageName[row.stage]} · Заявка {row.id.slice(0, 10)}
+            </span>
           </div>
-        ))}
+          <div className="staff-hint">
+            <b>{row.internal ? "В кабинете компании" : deliveryName[row.delivery]}</b>
+            <span>{row.deliveredAt ? date(row.deliveredAt) : "Попыток " + row.attempts}</span>
+          </div>
+          {row.delivery === "failed" && (
+            <button
+              className="secondary"
+              onClick={() =>
+                void run(async () => {
+                  await api("/sales/" + row.id + "/retry", "POST")
+                  await refresh()
+                  return "Повторная отправка запланирована"
+                })
+              }
+            >
+              Повторить
+            </button>
+          )}
+          {row.canView && (
+            <button
+              className="link"
+              onClick={() =>
+                void run(async () => open(await api<Snapshot>("/sales/" + row.id + "/layout")))
+              }
+            >
+              Схема
+            </button>
+          )}
+          <button className="secondary" onClick={() => edit(row)}>
+            Встреча
+          </button>
+        </div>
+      ))}
+      {page && page.total > limit && (
+        <div className="sales-head">
+          <button
+            className="secondary"
+            disabled={!page.offset || busy}
+            onClick={() => void run(() => refresh(terms, Math.max(0, page.offset - limit)))}
+          >
+            Назад
+          </button>
+          <span>
+            {page.offset + 1}–{page.offset + page.rows.length} из {page.total}
+          </span>
+          <button
+            className="secondary"
+            disabled={page.offset + limit >= page.total || busy}
+            onClick={() => void run(() => refresh(terms, page.offset + limit))}
+          >
+            Дальше
+          </button>
+        </div>
+      )}
       {layout && (
         <Modal title={"Переданная схема · " + layout.plan.title} wide onClose={() => open(undefined)}>
           <div className="sale-plan">
@@ -571,13 +675,18 @@ function Meeting({
         }}
       >
         <p>
-          {date(sale.appointmentAt)} · {sale.email}
+          {sale.building} · {sale.floor} эт.
+          <br />
+          {localDate(sale)} · {sale.email}
         </p>
         <p className="small">
           Заявка {sale.id}
           <br />
-          CRM · {sale.crmId || deliveryName[sale.delivery]}
+          {sale.internal
+            ? "Принято в кабинете. Свяжитесь с покупателем для согласования встречи."
+            : "CRM · " + (sale.crmId || deliveryName[sale.delivery])}
         </p>
+        {sale.stage === "confirmed" && <AddMeeting row={sale} />}
         <label>
           Итог встречи
           <select value={stage} onChange={(e) => setStage(e.target.value as Stage)}>

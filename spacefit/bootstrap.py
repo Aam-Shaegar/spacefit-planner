@@ -126,6 +126,7 @@ def application(db: Database, settings: Settings) -> FastAPI:
             payment_profiles,
             storage=store is not None,
             email=bool(mail.host),
+            inbox_ready=leads.inbox_ready,
             recognition=bool(runtime.baseline),
             development=runtime.development,
             origin=settings.origin,

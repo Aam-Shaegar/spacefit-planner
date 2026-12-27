@@ -3,6 +3,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from spacefit.domain.calendar import INBOX
 from spacefit.domain.search import Job, Scope
 from spacefit.domain.visits import CrmMessage, Pending, Receipt, Withdrawal
 from spacefit.repository.db import Connection, Database, audit, uid
@@ -21,6 +22,7 @@ def emit(
     withdrawn: bool = False,
 ) -> str:
     identifier = uid()
+    internal = row["channel"] == INBOX
     event = {
         "leadId": row["id"],
         "revision": row["revision"],
@@ -41,14 +43,20 @@ def emit(
         (
             scope.org,
             identifier,
-            "crm.outcome" if external else "lead.withdraw" if withdrawn else "lead.upsert",
+            "lead.inbox"
+            if internal
+            else "crm.outcome"
+            if external
+            else "lead.withdraw"
+            if withdrawn
+            else "lead.upsert",
             Jsonb(event),
             row["changed_at"],
-            bool(external),
+            bool(external) or internal,
         ),
     )
     job = None
-    if not external:
+    if not external and not internal:
         job = enqueue(
             conn,
             scope.model_copy(update={"project": "catalog"}),

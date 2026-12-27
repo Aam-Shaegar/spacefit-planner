@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, EmailStr, Field, field_validator
 
+from spacefit.domain.calendar import Booking
 from spacefit.domain.catalog import Organization, Theme, valid_origin
 from spacefit.domain.model import FurnitureRevision, Identifier, Item, Name, Value
 
@@ -86,6 +87,7 @@ class SearchDefaults(Value):
 
 
 class Experience(Value):
+    booking: Booking = Booking()
     brand: Brand = Brand()
     defaults: SearchDefaults = SearchDefaults()
 
@@ -157,6 +159,7 @@ class CompanyState(Configuration):
 
 
 class Setup(CompanyState):
+    inbox_ready: bool = False
     crm: tuple[Identifier, ...]
     payment: tuple[Identifier, ...]
     storage: bool

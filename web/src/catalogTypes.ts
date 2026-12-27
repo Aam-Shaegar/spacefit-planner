@@ -15,7 +15,16 @@ export type Org = {
 }
 export type Starter = Pick<Item, "kind" | "name" | "widthMm" | "depthMm" | "frontMm" | "marginMm">
 export type Defaults = { city: string; widthMm: number; items: Starter[] | null }
-export type Experience = { brand: CompanyBrand; defaults: Defaults }
+export type Booking = {
+  internal: boolean
+  weekdays: number[]
+  opens: number
+  closes: number
+  noticeMinutes: number
+  daysAhead: number
+  closedDates: string[]
+}
+export type Experience = { brand: CompanyBrand; defaults: Defaults; booking: Booking }
 export type CompanyProfile = { organization: Org; experience: Experience }
 export type Configuration = { profile: CompanyProfile; version: number; image: string | null }
 export type Setup = Configuration & {
@@ -26,6 +35,7 @@ export type Setup = Configuration & {
   stale: number
   crm: string[]
   payment: string[]
+  inboxReady: boolean
   storage: boolean
   email: boolean
   recognition: boolean

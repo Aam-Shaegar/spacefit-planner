@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request
 from starlette.concurrency import run_in_threadpool
 
+from spacefit.domain.calendar import Slots
 from spacefit.domain.collaboration import Email
 from spacefit.domain.model import Identifier
 from spacefit.domain.search import Scope
@@ -15,8 +16,11 @@ from spacefit.domain.visits import (
     Outcome,
     Proof,
     Sale,
+    SalesPage,
+    SalesQuery,
     Submission,
 )
+from spacefit.domain.widget import Choice
 from spacefit.service.identity import privileged
 from spacefit.transport.context import Services, editable, read_bytes, session
 from spacefit.transport.contract import signed_body
@@ -42,6 +46,13 @@ def visit_routes(s: Services) -> APIRouter:
     @router.get("/leads/status")
     def status(scope: Buyer) -> ChannelStatus:
         return leads.status(scope)
+
+    @router.post("/leads/slots")
+    def availability(
+        scope: Buyer, user: Annotated[SessionInfo, Depends(session)], body: Choice
+    ) -> Slots:
+        s.accounts.throttle("slots/" + scope.actor, 60)
+        return leads.slots(scope, user, body)
 
     @router.post("/contacts", status_code=202)
     def code(scope: Buyer, body: Email, request: Request) -> Started:
@@ -76,6 +87,11 @@ def visit_routes(s: Services) -> APIRouter:
     @router.get("/sales")
     def board(scope: Sales) -> tuple[Sale, ...]:
         return leads.repo.board(scope)
+
+    @router.post("/sales/query")
+    def list_visits(scope: Sales, filters: SalesQuery) -> SalesPage:
+        s.accounts.throttle("sales/" + scope.actor, 120)
+        return leads.repo.query(scope, filters)
 
     @router.get("/sales/{identifier}/layout")
     def layout(scope: Sales, identifier: Identifier) -> Snapshot:

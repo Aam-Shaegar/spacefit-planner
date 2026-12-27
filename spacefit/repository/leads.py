@@ -1,9 +1,22 @@
 import hmac
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
+from spacefit.domain.calendar import INBOX, Calendar, Slots
+from spacefit.domain.company import Experience
 from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo, Snapshot
-from spacefit.domain.visits import Contact, Decision, Lead, Outcome, Sale, Submission
+from spacefit.domain.visits import (
+    Contact,
+    Decision,
+    Lead,
+    Outcome,
+    Sale,
+    SalesPage,
+    SalesQuery,
+    Submission,
+)
+from spacefit.domain.widget import Choice
 from spacefit.repository.db import Connection, access, audit, uid
 from spacefit.repository.delivery import PgDelivery, emit
 from spacefit.repository.identity import fingerprint
@@ -12,11 +25,35 @@ from spacefit.repository.staff import staff
 from spacefit.repository.widget import check_choice
 from spacefit.service.errors import BadInput, Conflict, Forbidden, Missing, Unavailable
 
-LEAD_FIELDS = """l.id,l.unit_id,l.plan_id,l.layout_id,l.appointment_at,l.stage,l.revision,l.created_at,
+LEAD_FIELDS = f"""(l.channel='{INBOX}') AS internal,l.visit_zone AS time_zone,l.id,l.unit_id,l.plan_id,l.layout_id,l.appointment_at,l.stage,l.revision,l.created_at,
  CASE WHEN e.delivered_at IS NOT NULL THEN 'complete' ELSE j.state END AS delivery"""
 
 LEAD_SOURCE = """ FROM leads l JOIN lead_events a ON (a.org,a.lead_id,a.revision)=(l.org,l.id,l.revision)
  JOIN events e ON (e.org,e.id)=(a.org,a.event_id) LEFT JOIN jobs j ON j.id=a.job"""
+
+
+SALE_FIELDS = (
+    LEAD_FIELDS
+    + """,l.email,e.delivered_at,l.crm_id,l.minutes,l.complaint,l.operator,
+    c.name || ' · ' || b.name AS building,u.floor,
+    coalesce(j.attempt,0) AS attempts,
+    EXISTS(SELECT 1 FROM shares s WHERE s.org=l.org AND s.id=l.share_id
+    AND s.expires_at>now() AND s.revoked_at IS NULL) AS can_view"""
+)
+SALE_SOURCE = (
+    LEAD_SOURCE
+    + """ JOIN units u ON (u.org,u.id)=(l.org,l.unit_id)
+    JOIN buildings b ON (b.org,b.id)=(u.org,u.building_id)
+    JOIN complexes c ON (c.org,c.id)=(b.org,b.complex_id)
+    WHERE l.org=%s AND l.erased_at IS NULL"""
+)
+SALE_GROUPS = {
+    "all": "true",
+    "waiting": "l.stage IN ('requested','confirm_stock')",
+    "confirmed": "l.stage='confirmed'",
+    "completed": "l.stage IN ('visited','cancelled','missed')",
+    "failed": "j.state='failed' AND e.delivered_at IS NULL",
+}
 
 
 def read_lead(conn: Connection, org: str, identifier: str) -> Lead:
@@ -138,13 +175,51 @@ def advance(
     )
 
 
+def calendar_for(conn: Connection, org: str) -> Calendar:
+    row = conn.execute(
+        """SELECT channels->>'crm' AS channel,settings_version,experience FROM organizations
+        WHERE id=%s AND enabled FOR SHARE""",
+        (org,),
+    ).fetchone()
+    if not row:
+        raise Missing("Организация недоступна")
+    profile = Experience.model_validate(row["experience"])
+    return Calendar(
+        channel=INBOX if profile.booking.internal else row["channel"],
+        time_zone=profile.brand.time_zone,
+        version=row["settings_version"],
+        booking=profile.booking,
+        title=profile.brand.title,
+    )
+
+
 class PgLeads(PgDelivery):
-    def channel(self, org: str) -> str | None:
+    def calendar(self, org: str) -> Calendar:
         with self.db.transaction() as conn:
-            profile = conn.execute(
-                "SELECT channels->>'crm' AS id FROM organizations WHERE id=%s AND enabled", (org,)
-            ).fetchone()
-            return profile["id"] if profile else None
+            return calendar_for(conn, org)
+
+    def slots(self, scope: Scope, info: SessionInfo, choice: Choice, channels: set[str]) -> Slots:
+        with self.db.transaction() as conn:
+            calendar = calendar_for(conn, scope.org)
+            if calendar.channel not in channels:
+                raise Unavailable("Запись на просмотр пока не подключена")
+            unit = check_choice(conn, scope, choice, info)
+            now = datetime.now(UTC)
+            rows = conn.execute(
+                """SELECT appointment_at FROM leads WHERE org=%s AND unit_id=%s
+                AND stage IN ('requested','confirm_stock','confirmed')
+                AND appointment_at BETWEEN %s AND %s""",
+                (scope.org, unit.id, now, now + timedelta(days=calendar.booking.days_ahead)),
+            ).fetchall()
+        times = calendar.booking.free(
+            ZoneInfo(calendar.time_zone), now, {row["appointment_at"] for row in rows}
+        )
+        return Slots(
+            version=calendar.version,
+            internal=calendar.channel == INBOX,
+            time_zone=calendar.time_zone,
+            times=times,
+        )
 
     def challenge(self, scope: Scope, identifier: str, address: str, digest: str) -> None:
         with self.db.transaction() as conn:
@@ -198,20 +273,21 @@ class PgLeads(PgDelivery):
                 if previous["request_hash"] != fingerprint_hash:
                     raise Conflict(previous["id"])
                 return read_lead(conn, scope.org, previous["id"])
-            now = datetime.now(UTC)
-            if (
-                not now + timedelta(minutes=10) <= body.appointment_at <= now + timedelta(days=60)
-                or body.appointment_at.timestamp() % 1800
+            calendar = calendar_for(conn, scope.org)
+            if body.settings_version is not None and body.settings_version != calendar.version:
+                raise Conflict(str(calendar.version))
+            if calendar.channel not in channels:
+                raise Unavailable("Запись на просмотр пока не подключена")
+            if calendar.channel == INBOX and body.settings_version is None:
+                raise BadInput(
+                    "settingsVersion", "Обновите расписание и подтвердите условия передачи данных"
+                )
+            if not calendar.booking.accepts(
+                body.appointment_at, ZoneInfo(calendar.time_zone), datetime.now(UTC)
             ):
                 raise BadInput(
-                    "appointmentAt", "Укажите получасовой интервал от 10 минут до 60 дней вперёд"
+                    "appointmentAt", "Запись на это время недоступна. Обновите расписание."
                 )
-            profile = conn.execute(
-                "SELECT channels->>'crm' AS channel FROM organizations WHERE id=%s AND enabled FOR SHARE",
-                (scope.org,),
-            ).fetchone()
-            if not profile or profile["channel"] not in channels:
-                raise Unavailable("Застройщик пока не подключил запись")
             unit = check_choice(conn, scope, body, info)
             verified = proof(conn, scope, body)
             share_id = None
@@ -231,8 +307,8 @@ class PgLeads(PgDelivery):
                 )
             row = conn.execute(
                 """INSERT INTO leads(org,project,actor,id,request_key,request_hash,participant,unit_id,plan_id,layout_id,share_id,
-                channel,email,verified_at,consent_version,appointment_at,stage)
-                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                channel,email,verified_at,consent_version,appointment_at,stage,visit_zone,company_version)
+                VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT DO NOTHING RETURNING *""",
                 (
                     *keys,
@@ -244,12 +320,14 @@ class PgLeads(PgDelivery):
                     unit.plan_revision,
                     body.layout_id,
                     share_id,
-                    profile["channel"],
+                    calendar.channel,
                     body.email.casefold(),
                     verified,
                     body.consent_version,
                     body.appointment_at,
                     "confirm_stock" if unit.stale else "requested",
+                    calendar.time_zone,
+                    calendar.version,
                 ),
             ).fetchone()
             if not row:
@@ -275,15 +353,51 @@ class PgLeads(PgDelivery):
             staff(conn, scope, ("sales", "admin"))
             rows = conn.execute(
                 "SELECT "
-                + LEAD_FIELDS
-                + """,l.email,e.delivered_at,l.crm_id,l.minutes,l.complaint,l.operator,
-                coalesce(j.attempt,0) AS attempts,
-                EXISTS(SELECT 1 FROM shares s WHERE s.id=l.share_id AND s.expires_at>now() AND s.revoked_at IS NULL) AS can_view"""
-                + LEAD_SOURCE
-                + """ WHERE l.org=%s AND l.erased_at IS NULL ORDER BY (j.state='failed') DESC NULLS LAST,l.changed_at DESC LIMIT 500""",
+                + SALE_FIELDS
+                + SALE_SOURCE
+                + " ORDER BY (j.state='failed') DESC NULLS LAST,l.changed_at DESC,l.id LIMIT 500",
                 (scope.org,),
             ).fetchall()
             return tuple(Sale.model_validate(row) for row in rows)
+
+    def query(self, scope: Scope, filters: SalesQuery) -> SalesPage:
+        with self.db.transaction() as conn:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            staff(conn, scope, ("sales", "admin"))
+            source = SALE_SOURCE
+            args: list[object] = [scope.org]
+            if filters.query:
+                source += """ AND position(lower(%s) in lower(concat_ws(' ',l.id,l.unit_id,l.email,l.crm_id,c.name,b.name)))>0"""
+                args.append(filters.query)
+            totals = ", ".join(
+                "count(*) FILTER(WHERE " + condition + ") AS " + group
+                for group, condition in SALE_GROUPS.items()
+                if group != "all"
+            )
+            stats = conn.execute("SELECT count(*) AS total," + totals + source, args).fetchone()
+            assert stats
+            overall = stats.pop("total")
+            count = overall if filters.stage == "all" else stats[filters.stage]
+            offset = min(filters.offset, max(0, (count - 1) // filters.limit * filters.limit))
+            rows = conn.execute(
+                "SELECT "
+                + SALE_FIELDS
+                + source
+                + " AND "
+                + SALE_GROUPS[filters.stage]
+                + """ ORDER BY coalesce(j.state='failed',false) DESC,
+                CASE WHEN l.stage IN ('requested','confirm_stock') THEN 0
+                WHEN l.stage='confirmed' THEN 1 ELSE 2 END,
+                CASE WHEN l.stage IN ('requested','confirm_stock','confirmed') THEN l.appointment_at END,
+                l.changed_at DESC,l.id LIMIT %s OFFSET %s""",
+                [*args, filters.limit, offset],
+            ).fetchall()
+            return SalesPage(
+                rows=tuple(Sale.model_validate(row) for row in rows),
+                total=count,
+                offset=offset,
+                **stats,
+            )
 
     def layout(self, scope: Scope, identifier: str) -> Snapshot:
         with self.db.transaction() as conn:

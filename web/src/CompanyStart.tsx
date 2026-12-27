@@ -16,7 +16,7 @@ export function CompanyStart({
   go: (tab: Tab) => void
   org: string
 }) {
-  const { brand } = setup.profile.experience
+  const { brand, booking } = setup.profile.experience
   const { domains, channels, theme } = setup.profile.organization
   const steps: { name: string; detail: string; tab: Tab; ready: boolean }[] = [
     {
@@ -65,8 +65,12 @@ export function CompanyStart({
     },
     {
       name: "Заявки",
-      detail: channels.crm ? "CRM · " + channels.crm : "Настроить приём",
-      tab: channels.crm ? "Продажи" : "Настройки",
+      detail: booking.internal
+        ? "Приём в кабинете"
+        : channels.crm
+          ? "CRM · " + channels.crm
+          : "Настроить приём",
+      tab: booking.internal || channels.crm ? "Продажи" : "Настройки",
     },
   ]
   return (
