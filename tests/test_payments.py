@@ -313,3 +313,39 @@ def test_notification_before_retry_and_unrelated_authenticated_actor(store):
         assert other.post(ORDER + "/" + order_id + "/resume").status_code == 404
         assert other.get(BALANCE).json()["credits"] == 0
         assert other.get(ADMIN + "/billing").status_code == 403
+
+
+def test_pending_payment_prevents_switch_and_signed_refund_stays_with_original_order(store):
+    from tests.test_company import SETUP, request_from
+
+    client, db, _, checkout = store
+    order = client.post(ORDER, json=checkout.offer, headers=KEY).raise_for_status().json()["order"]
+    snapshot = client.get(SETUP).json()
+    body = request_from(snapshot)
+    organization = body["profile"]["organization"]
+    organization["channels"]["payment"] = None
+    assert client.put(SETUP, json=body).status_code == 422
+    assert client.put(ADMIN + "/organization", json=organization).status_code == 422
+    assert client.get(SETUP).json()["version"] == snapshot["version"]
+    paid = checkout.event(order["id"])
+    hook(client, WEBHOOK, checkout.signing, paid).raise_for_status()
+    assert client.put(SETUP, json=body).status_code == 200
+    assert not client.get(BALANCE).json()["offer"]
+    from spacefit.repository.company import required_channels
+
+    with db.transaction() as conn:
+        assert required_channels(conn, "north")["payments"]
+    refund = checkout.event(order["id"], eventId="old-store", status="refunded")
+    assert hook(client, WEBHOOK, checkout.key, refund).status_code == 401
+    assert hook(client, WEBHOOK, checkout.signing, {**refund, "amount": 1}).status_code == 422
+    for _ in range(2):
+        hook(client, WEBHOOK, checkout.signing, refund).raise_for_status()
+    assert client.get(ORDER + "/" + order["id"]).json()["status"] == "refunded"
+    with db.transaction() as conn:
+        assert not required_channels(conn, "north")["payments"]
+        assert (
+            conn.execute("SELECT count(*) AS total FROM ledger WHERE kind='refund'").fetchone()[
+                "total"
+            ]
+            == 1
+        )

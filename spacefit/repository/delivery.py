@@ -95,7 +95,8 @@ class PgDelivery:
                 or (info["erased_at"] and not info["payload"].get("withdrawn"))
             ):
                 return None
-            if not info["enabled"] or info["channel"] != info["configured"]:
+            withdrawal = info["erased_at"] and info["payload"].get("withdrawn")
+            if not info["enabled"] or (info["channel"] != info["configured"] and not withdrawal):
                 raise Unavailable("Доставка приостановлена")
             if info["payload"].get("withdrawn"):
                 return Pending(

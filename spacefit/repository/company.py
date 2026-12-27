@@ -1,6 +1,7 @@
 from base64 import b64encode
 
-from spacefit.domain.catalog import Organization
+from spacefit.domain.calendar import INBOX
+from spacefit.domain.catalog import Channels, Organization
 from spacefit.domain.company import (
     ChangeSettings,
     CompanyProfile,
@@ -32,6 +33,64 @@ def current_settings(conn: Connection, scope: Scope, *, write: bool) -> Configur
             organization=Organization.model_validate(row), experience=experience
         ),
     )
+
+
+def required_channels(conn: Connection, org: str) -> dict[str, list[str]]:
+    crm = conn.execute(
+        """SELECT channels->>'crm' AS channel FROM organizations WHERE id=%s
+        UNION SELECT l.channel FROM leads l WHERE l.org=%s AND l.channel<>%s AND
+        (l.erased_at IS NULL OR EXISTS(
+        SELECT 1 FROM lead_events a JOIN events e ON (e.org,e.id)=(a.org,a.event_id)
+        WHERE (a.org,a.lead_id)=(l.org,l.id) AND e.type='lead.withdraw' AND e.delivered_at IS NULL))
+        ORDER BY channel""",
+        (org, org, INBOX),
+    )
+    payments = conn.execute(
+        """SELECT channels->>'payment' AS channel FROM organizations WHERE id=%s
+        UNION SELECT channel FROM orders WHERE org=%s AND status IN ('pending','paid')
+        ORDER BY channel""",
+        (org, org),
+    )
+    return {
+        "crm": [row["channel"] for row in crm if row["channel"]],
+        "payments": [row["channel"] for row in payments if row["channel"]],
+    }
+
+
+def protect_channels(conn: Connection, org: str, current: Channels, target: Channels) -> None:
+    if current.crm != target.crm:
+        if conn.execute(
+            "SELECT 1 FROM trials WHERE org=%s AND stopped_at IS NULL LIMIT 1", (org,)
+        ).fetchone():
+            raise BadInput("crm", "Остановите набор участников пилота перед сменой канала заявок")
+        if (
+            current.crm
+            and conn.execute(
+                """SELECT 1 FROM leads l WHERE l.org=%s AND l.channel=%s AND
+            ((l.erased_at IS NULL AND l.stage IN ('requested','confirm_stock','confirmed'))
+            OR EXISTS(SELECT 1 FROM lead_events a JOIN events e ON (e.org,e.id)=(a.org,a.event_id)
+            JOIN jobs j ON (j.org,j.id)=(a.org,a.job)
+            WHERE (a.org,a.lead_id)=(l.org,l.id) AND e.delivered_at IS NULL
+            AND (j.state IN ('pending','running') OR (j.state='failed' AND l.revision=a.revision))
+            AND (l.erased_at IS NULL OR e.type='lead.withdraw'))) LIMIT 1""",
+                (org, current.crm),
+            ).fetchone()
+        ):
+            raise BadInput(
+                "crm", "Завершите открытые встречи и проверьте доставку заявок в прежнюю CRM"
+            )
+    if (
+        current.payment
+        and current.payment != target.payment
+        and conn.execute(
+            "SELECT 1 FROM orders WHERE org=%s AND channel=%s AND status='pending' LIMIT 1",
+            (org, current.payment),
+        ).fetchone()
+    ):
+        raise BadInput(
+            "payment",
+            "Дождитесь подтверждения или отмены незавершённых заказов у прежнего провайдера",
+        )
 
 
 def image_bytes(conn: Connection, org: str, digest: str) -> bytes:
@@ -130,16 +189,12 @@ class PgCompanies:
             current = current_settings(conn, scope, write=True)
             if current.version != change.expected_version:
                 raise Conflict(str(current.version))
-            if (
-                current.profile.organization.channels.crm
-                != change.profile.organization.channels.crm
-                and conn.execute(
-                    "SELECT 1 FROM trials WHERE org=%s AND stopped_at IS NULL LIMIT 1", (scope.org,)
-                ).fetchone()
-            ):
-                raise BadInput(
-                    "crm", "Остановите набор участников пилота перед сменой канала заявок"
-                )
+            protect_channels(
+                conn,
+                scope.org,
+                current.profile.organization.channels,
+                change.profile.organization.channels,
+            )
             digest = change.profile.experience.brand.logo
             if image is not None:
                 conn.execute(

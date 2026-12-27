@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 import shutil
+from dataclasses import replace
 from ipaddress import IPv4Network
 from pathlib import Path
 from secrets import token_urlsafe
@@ -10,9 +11,11 @@ from tempfile import TemporaryDirectory
 
 from scripts.company import credentials, deploy, verify
 from scripts.company_stack import ROOT, Stack, build, images, revision
+from scripts.connections import activate_changes, prepare, show, undo
 from scripts.install_config import Customer, create, read_profile, write_private
 from scripts.local import free_port
 from tests.certificates import certificate_pair
+from tests.test_connections import proposal
 from tests.test_installer import customer
 
 
@@ -141,7 +144,59 @@ def check(stack: Rehearsal, raw: dict) -> dict:
     assert live["activated"] and not live["pending"] and not (stack.root / "first.json").exists()
     again = deploy(stack)
     assert again["activated"] and not again["migrations"]
+    path = stack.root.parent / "connectors.json"
+    write_private(path, proposal("river"))
+    changes = prepare(stack, path)
+    assert activate_changes(stack, changes)["activated"]
+    fresh = replace(stack, app=read_profile(stack.root.parent, stack.app.org))
+    assert show(fresh) == changes.summary()
+    assert (
+        fresh.compose(
+            "exec",
+            "-T",
+            "office",
+            "python",
+            "/fixture/private_services.py",
+            "connected",
+            capture=True,
+        )
+        == "checked"
+    )
+    try:
+        undo(fresh)
+    except ValueError as error:
+        assert "профиль" in str(error)
+    else:
+        raise AssertionError("Сброшены выбранные подключения")
+    assert (
+        fresh.compose(
+            "exec",
+            "-T",
+            "office",
+            "python",
+            "/fixture/private_services.py",
+            "disconnect",
+            capture=True,
+        )
+        == "checked"
+    )
+    assert undo(fresh)["activated"]
+    assert (
+        stack.compose(
+            "exec",
+            "-T",
+            "office",
+            "python",
+            "/fixture/private_services.py",
+            "restored",
+            capture=True,
+        )
+        == "checked"
+    )
     return {
+        "connectorsSwitched": True,
+        "activeProfileProtected": True,
+        "connectorsRestored": True,
         "databaseTLS": True,
         "objectStorageTLS": True,
         "separateStorageCredentials": True,

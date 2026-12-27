@@ -154,6 +154,7 @@ def exercise():
             .json()
         )
         assert saved["version"] == before["version"] + 1
+        Path("/tmp/administrator").write_text(session.cookies["sf_session"])
         with httpx.Client(
             base_url=ORIGIN + "/api/v1/", verify=tls, trust_env=False, timeout=10
         ) as guest:
@@ -178,10 +179,49 @@ def exercise():
         )
 
 
+def check_connectors(action: str):
+    enabled = action != "restored"
+    tls = ssl.create_default_context(cafile=str(FIXTURES / "authority.pem"))
+    with httpx.Client(
+        base_url=ORIGIN + "/api/v1/",
+        verify=tls,
+        trust_env=False,
+        headers={"Origin": ORIGIN},
+        timeout=15,
+    ) as session:
+        session.cookies.set("sf_session", Path("/tmp/administrator").read_text())
+        response = session.get("admin/setup").raise_for_status().json()
+        assert response["crm"] == (["office"] if enabled else [])
+        assert response["payment"] == (["billing"] if enabled else [])
+        assert response["profile"]["experience"]["brand"]["title"] == "Квартиры у реки"
+        channels = response["profile"]["organization"]["channels"]
+        if action == "connected":
+            assert not channels["crm"] and not channels["payment"]
+            channels.update(crm="office", payment="billing")
+        elif action == "disconnect":
+            assert channels["crm"] == "office" and channels["payment"] == "billing"
+            channels.update(crm=None, payment=None)
+        else:
+            assert not channels["crm"] and not channels["payment"]
+        if enabled:
+            result = (
+                session.put(
+                    "admin/setup",
+                    json={"expectedVersion": response["version"], "profile": response["profile"]},
+                )
+                .raise_for_status()
+                .json()
+            )
+            assert result["profile"]["organization"]["channels"] == channels
+        print("checked")
+
+
 if __name__ == "__main__":
     if os.getenv("SPACEFIT_ISOLATED") != "yes":
         raise SystemExit("Требуется закрытая тестовая сеть")
     if len(sys.argv) > 1 and sys.argv[1] == "check":
         exercise()
+    elif len(sys.argv) > 1 and sys.argv[1] in ("connected", "disconnect", "restored"):
+        check_connectors(sys.argv[1])
     else:
         serve()

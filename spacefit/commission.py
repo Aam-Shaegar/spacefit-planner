@@ -12,6 +12,7 @@ from spacefit.bootstrap import mail_service, object_store
 from spacefit.config import Settings
 from spacefit.domain.model import Identifier, Name
 from spacefit.domain.search import Scope
+from spacefit.repository.company import required_channels
 from spacefit.repository.db import Database, migrate, uid
 from spacefit.repository.staff import provision
 from spacefit.runtime import read_secrets
@@ -38,7 +39,7 @@ def ensure(db: Database, org: str, instance: str, name: str) -> dict:
         ).fetchone()
         if not status:
             raise ValueError("Не удалось прочитать организацию")
-        return status
+        return {**status, "requires": required_channels(conn, org)}
 
 
 def probe(settings: Settings, component: str, instance: str) -> dict:

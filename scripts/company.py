@@ -28,6 +28,7 @@ from scripts.install_config import (
     secure_directory,
     write_private,
 )
+from scripts.smoke import web_ready
 
 
 @contextmanager
@@ -74,12 +75,7 @@ def verify(stack: Stack) -> dict[str, Any]:
     with httpx.Client(base_url=base, trust_env=False, timeout=8) as client:
         if not client.get("/health/ready").raise_for_status().json()["ready"]:
             raise ValueError("API ещё не готов")
-        page = client.get("/").raise_for_status()
-        resources = re.findall(r'(?:src|href)="(/assets/[^"]+\.(?:js|css))"', page.text)
-        if len(resources) < 2:
-            raise ValueError("Проверьте образ сайта")
-        for resource in resources:
-            client.get(resource).raise_for_status()
+        web_ready(client)
     results = {"org": stack.app.org, "mode": stack.app.mode, "version": stack.version, "web": True}
     for service in ("api", "worker"):
         print("Проверяется", service, flush=True)
@@ -218,6 +214,7 @@ def main() -> None:
     )
     for task, help_text in (
         ("up", "Собрать и запустить, при необходимости обновить"),
+        ("connections", "Проверить и подключить CRM, оплату и источники квартир"),
         ("verify", "Сверить службы, доступы, хранилище и почту"),
         ("status", "Показать контейнеры"),
         ("stop", "Остановить без удаления данных"),
@@ -230,6 +227,16 @@ def main() -> None:
     ):
         parser = commands.add_parser(task, help=help_text)
         parser.add_argument("org")
+        if task == "connections":
+            spec = parser.add_mutually_exclusive_group()
+            spec.add_argument("--file", type=Path, help="Закрытый JSON-файл подключений")
+            spec.add_argument("--undo", action="store_true", help="Вернуть предыдущую конфигурацию")
+            parser.add_argument(
+                "--apply", action="store_true", help="Применить изменения и перезапустить процессы"
+            )
+            parser.add_argument(
+                "--rotate", action="store_true", help="Разрешить замену ключей имеющихся профилей"
+            )
         if task == "up":
             parser.add_argument("--rebuild", action="store_true")
         if task == "mail":
@@ -260,6 +267,35 @@ def main() -> None:
             print("Создан закрытый профиль", profile.org, profile.mode)
             return
         stack = load(home, args.org)
+        if (stack.root / "switch.json").exists():
+            from scripts.connections import recover_switch
+
+            if args.action == "up":
+                recover_switch(stack)
+            elif args.action not in ("status", "stop"):
+                raise ValueError("Прервано переключение подключений. Сначала выполните up.")
+        if args.action == "connections":
+            from scripts.connections import activate_changes, prepare, show, undo
+
+            if args.rotate and not args.file:
+                cli.error("Для замены ключей укажите --file")
+            if args.undo:
+                if not args.apply:
+                    cli.error("Для возврата подключений нужен --apply")
+                undo(stack)
+                print("Возвращена предыдущая версия подключений")
+            elif args.file:
+                proposal = prepare(stack, args.file, rotate=args.rotate)
+                if not args.apply:
+                    print("Предварительная проверка. Изменения не применены.")
+                    print(json.dumps(proposal.summary(), ensure_ascii=False))
+                    return
+                activate_changes(stack, proposal)
+                print("Подключения применены" if proposal.changed else "Изменений нет")
+            elif args.apply:
+                cli.error("Укажите --file или --undo")
+            print(json.dumps(show(load(home, args.org)), ensure_ascii=False))
+            return
         if args.action in ("recover", "rollback") and args.confirm != stack.app.org:
             cli.error("Для подтверждения повторите идентификатор организации")
         if args.action == "up":
@@ -289,6 +325,13 @@ def main() -> None:
         else:
             private_screen()
             info = access(stack)
+            if (
+                args.action == "enter"
+                and stack.local
+                and not info["activated"]
+                and not info["pending"]
+            ):
+                invitation(stack)
             if args.action == "code" or not info["activated"]:
                 entry = credentials(stack)
                 print("Укажите в профиле", entry["email"])

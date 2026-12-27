@@ -118,9 +118,10 @@ class PgOrders:
         with self.db.transaction() as conn:
             row = conn.execute(
                 """SELECT r.* FROM orders r JOIN organizations o ON o.id=r.org
-                WHERE r.org=%s AND r.channel=%s AND r.id=%s AND o.enabled AND o.channels->>'payment'=r.channel
+                WHERE r.org=%s AND r.channel=%s AND r.id=%s AND o.enabled
+                AND (o.channels->>'payment'=r.channel OR (%s='refunded' AND r.status IN ('paid','refunded')))
                 FOR UPDATE OF r FOR SHARE OF o""",
-                (org, channel, event.order_id),
+                (org, channel, event.order_id, event.status),
             ).fetchone()
             if not row:
                 raise Missing("Заказ для этого подключения не найден")

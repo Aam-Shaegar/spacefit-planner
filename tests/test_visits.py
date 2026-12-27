@@ -254,3 +254,34 @@ def test_profile_can_manage_guest_visit_only_with_same_address(crm, recipient):
             LEADS + "/" + lead["id"] + "/cancel", params={"expected": lead["revision"]}
         )
         assert cancel.status_code == (200 if recipient == MAIL else 403)
+
+
+def test_keep_open_meetings_on_original_crm_and_withdraw_after_switch(crm):
+    from tests.test_company import SETUP, request_from
+
+    client, db, settings, stand, _ = crm
+    worker, body = request_body(client, db, settings)
+    lead = client.post(LEADS, headers=KEY, json=body).raise_for_status().json()
+    from spacefit.repository.company import required_channels
+
+    update = request_from(client.get(SETUP).json())
+    update["profile"]["organization"]["channels"]["crm"] = None
+    assert client.put(SETUP, json=update).status_code == 422
+    assert worker.once(("crm",))
+    assert client.put(SETUP, json=update).status_code == 422
+    client.put(
+        SALES + "/" + lead["id"], json={"stage": "cancelled", "expected": 1, "minutes": 2}
+    ).raise_for_status()
+    assert client.put(SETUP, json=update).status_code == 422
+    assert worker.once(("crm",))
+    assert client.put(SETUP, json=update).status_code == 200
+    with db.transaction() as conn:
+        assert required_channels(conn, settings.tenant)["crm"]
+    assert client.delete("/api/v1/project").status_code == 202
+    with db.transaction() as conn:
+        assert required_channels(conn, settings.tenant)["crm"]
+    assert worker.once(("crm",))
+    with db.transaction() as conn:
+        assert not required_channels(conn, settings.tenant)["crm"]
+    old = stand.leads[lead["id"]]
+    assert old["withdrawn"] and "email" not in old and "layoutUrl" not in old

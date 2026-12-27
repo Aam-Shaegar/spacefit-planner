@@ -80,12 +80,40 @@ def check_customer_template(doc: Path) -> int:
     return 1
 
 
+def check_connector_template(doc: Path) -> int:
+    from secrets import token_urlsafe
+
+    from scripts.connections import NAMES, Records, merge, unique, validate
+
+    blocks = re.findall(r"^```json\n(.*?)\n```$", doc.read_text(), re.S | re.M)
+    if len(blocks) != 1:
+        raise ValueError("Ожидается один шаблон подключений")
+    raw = json.loads(blocks[0], object_pairs_hook=unique)
+    org = raw.pop("org")
+    if set(raw) != set(NAMES):
+        raise ValueError("Укажите по одному примеру для каждого типа подключения")
+    records: Records = {name: [] for name in NAMES}
+    for section, entries in raw.items():
+        fields = ("key",) if section == "stock" else ("key", "webhook")
+        if len(entries) != 1:
+            raise ValueError("Укажите один профиль")
+        for field in fields:
+            if entries[0][field] != "":
+                raise ValueError("Оставьте поля секретов пустыми")
+            entries[0][field] = token_urlsafe(34)
+        merge(section, entries, records, org, False)
+    validate(org, {}, records)
+    return 1
+
+
 def verify_examples() -> int:
     total = 0
     for doc in documents():
         name = doc.relative_to(ROOT).as_posix().removeprefix("docs/")
         if name == "operations/installation.md":
             total += check_customer_template(doc)
+        elif name == "operations/connections.md":
+            total += check_connector_template(doc)
         else:
             total += len(examples(doc, EXAMPLES.get(name, ())))
     for name in EXAMPLES:

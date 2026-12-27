@@ -140,7 +140,12 @@ class Customer(Strict):
         return self
 
 
+AccessDirectory = Annotated[str, Field(pattern=r"^access(-[a-f0-9]{20})?$")]
+
+
 class Installation(Strict):
+    access: AccessDirectory = "access"
+    previous_access: AccessDirectory | None = None
     format: Literal[1] = 1
     authority: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
     subnet: str | None = None
@@ -168,6 +173,11 @@ class Installation(Strict):
     def consistent(self) -> Self:
         from ipaddress import ip_address
 
+        if self.access == self.previous_access or (
+            self.mode == "development"
+            and (self.access != "access" or self.previous_access is not None)
+        ):
+            raise ValueError("Проверьте версию подключений")
         if self.subnet:
             network = IPv4Network(self.subnet)
             if not (
@@ -271,11 +281,17 @@ def read_profile(home: Path, org: str) -> Installation:
     directory = home / TypeAdapter(CompanyId).validate_python(org)
     secure_directory(home)
     secure_directory(directory)
-    secure_directory(directory / "access")
     profile = Installation.model_validate_json(private_bytes(directory / "profile.json"))
     if org != profile.org:
         raise ValueError("Несовпадение организации")
-    for item in (directory / "access").iterdir():
+    check_access(directory, profile)
+    return profile
+
+
+def check_access(directory: Path, profile: Installation) -> None:
+    bundle = directory / profile.access
+    secure_directory(bundle)
+    for item in bundle.iterdir():
         if (
             item.is_symlink()
             or not item.is_file()
@@ -283,7 +299,7 @@ def read_profile(home: Path, org: str) -> Installation:
             or item.stat().st_mode & 0o222
         ):
             raise ValueError("Проверьте права на подключаемые секреты")
-    certificate = directory / "access" / "authority.pem"
+    certificate = bundle / "authority.pem"
     if profile.authority:
         if (
             not certificate.is_file()
@@ -292,7 +308,6 @@ def read_profile(home: Path, org: str) -> Installation:
             raise ValueError("Проверьте контрольную сумму сертификатов подключения")
     elif certificate.exists():
         raise ValueError("В профиле не заявлены сертификаты подключения")
-    return profile
 
 
 def inputs(customer: Customer | None) -> tuple[Postgres, Storage]:

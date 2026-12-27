@@ -194,6 +194,7 @@ def test_bound_database_allows_only_same_installation():
                     "activated": False,
                     "pending": False,
                     "units": 0,
+                    "requires": {"crm": [], "payments": []},
                 }
             with pytest.raises(ValueError):
                 ensure(db, "hill", "instance", "Компания")

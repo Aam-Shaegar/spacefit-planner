@@ -110,7 +110,7 @@ class Stack:
             "SF_ENV": profile.mode,
             "SF_ORG": profile.org,
             "SF_ORIGIN": profile.origin,
-            "SF_SECRETS": str(self.root / "access"),
+            "SF_SECRETS": str(self.root / profile.access),
             "SF_RUNTIME_ROLE": profile.runtime,
             "SF_READER_ROLE": profile.reader,
             "SF_CUSTODIAN_ROLE": profile.custodian or "",
