@@ -55,9 +55,24 @@ def restricted(conn: psycopg.Connection, name: str, password: str | None) -> sql
     return role
 
 
-def configure(dsn: str, runtime: str, reader: str, *, local: bool = False) -> None:
-    if runtime == reader:
-        raise ValueError("Работе и сверке нужны отдельные роли")
+def allow_custody(conn: psycopg.Connection, role: sql.Identifier) -> None:
+    for grants in (
+        "SELECT ON handoff_records,handoff_activity,handoff_admins,handoffs",
+        "SELECT (id,enabled,catalog_revision),UPDATE(enabled) ON organizations",
+        "UPDATE(completed_at,archive_digest,revoked_at,resumed_at) ON handoffs",
+        "SELECT (org),DELETE ON sessions,challenges,invitations,email_codes",
+        "SELECT (org,revoked_at),UPDATE(revoked_at) ON shares",
+        "SELECT (org,stopped_at),UPDATE(stopped_at) ON trials",
+        "INSERT ON audit",
+    ):
+        conn.execute(sql.SQL("GRANT {} TO {}").format(sql.SQL(grants), role))
+
+
+def configure(
+    dsn: str, runtime: str, reader: str, *, local: bool = False, custodian: str | None = None
+) -> None:
+    if runtime == reader or custodian in (runtime, reader):
+        raise ValueError("Работе, сверке и передаче нужны отдельные роли")
     with psycopg.connect(dsn) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('spacefit.migrations'))")
         server = restricted(
@@ -66,7 +81,10 @@ def configure(dsn: str, runtime: str, reader: str, *, local: bool = False) -> No
         observer = restricted(
             conn, reader, os.getenv("SPACEFIT_READER_PASSWORD") if local else None
         )
-        for role in (server, observer):
+        office = restricted(conn, custodian, None) if custodian else None
+        for role in (server, observer, office):
+            if role is None:
+                continue
             for objects in ("TABLES", "SEQUENCES"):
                 conn.execute(
                     sql.SQL("REVOKE ALL ON ALL {} IN SCHEMA public FROM {}").format(
@@ -87,6 +105,20 @@ def configure(dsn: str, runtime: str, reader: str, *, local: bool = False) -> No
                 "REVOKE UPDATE,DELETE ON audit,ledger,payment_receipts,model_changes FROM {}"
             ).format(server)
         )
+        conn.execute(sql.SQL("REVOKE UPDATE,DELETE ON organizations FROM {}").format(server))
+        conn.execute(
+            sql.SQL(
+                "GRANT UPDATE(name,catalog_revision,domains,theme,tariff,channels) ON organizations TO {}"
+            ).format(server)
+        )
+        conn.execute(sql.SQL("REVOKE INSERT,UPDATE,DELETE ON handoffs FROM {}").format(server))
+        conn.execute(
+            sql.SQL(
+                "GRANT INSERT(org,id,actor,kind,revision,recipient_digest),UPDATE(revoked_at) ON handoffs TO {}"
+            ).format(server)
+        )
+        if office is not None:
+            allow_custody(conn, office)
         for table, columns in COLUMNS.items():
             statement = sql.SQL("GRANT SELECT ({}) ON {} TO {}").format(
                 sql.SQL(",").join(sql.Identifier(name) for name in columns.split(",")),
@@ -100,10 +132,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime", required=True)
     parser.add_argument("--reader", required=True)
+    parser.add_argument("--custodian")
     args = parser.parse_args()
     read_secrets("roles")
     settings = Settings.load()
-    configure(settings.dsn, args.runtime, args.reader, local=settings.environment == "development")
+    configure(
+        settings.dsn,
+        args.runtime,
+        args.reader,
+        local=settings.environment == "development",
+        custodian=args.custodian or None,
+    )
 
 
 if __name__ == "__main__":

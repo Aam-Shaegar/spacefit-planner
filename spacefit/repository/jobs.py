@@ -33,9 +33,11 @@ class PgQueue:
         with self.db.transaction() as conn:
             row = conn.execute(
                 """WITH pending AS (
-                    SELECT id FROM jobs
-                    WHERE state IN ('pending','running') AND kind=ANY(%s) AND ready_at <= now()
-                    ORDER BY ready_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1
+                    SELECT j.id FROM jobs j JOIN organizations o ON o.id=j.org
+                    WHERE j.state IN ('pending','running') AND j.kind=ANY(%s) AND j.ready_at <= now()
+                    AND (o.enabled OR j.kind='purge')
+                    ORDER BY j.ready_at,j.created_at
+                    FOR UPDATE OF j SKIP LOCKED FOR KEY SHARE OF o SKIP LOCKED LIMIT 1
                 )
                 UPDATE jobs SET state='running',attempt=attempt+1,lease=%s,
                     started_at=coalesce(started_at,now()),ready_at=now()+make_interval(secs=>%s)

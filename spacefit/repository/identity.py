@@ -101,7 +101,7 @@ class PgIdentity:
     def guest(self, org: str, token: str) -> SessionInfo:
         with self.db.transaction() as conn:
             if not conn.execute(
-                "SELECT id FROM organizations WHERE id=%s AND enabled", (org,)
+                "SELECT id FROM organizations WHERE id=%s AND enabled FOR KEY SHARE", (org,)
             ).fetchone():
                 raise Missing("Каталог не подключён")
             return guest_session(conn, org, token)

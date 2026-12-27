@@ -27,6 +27,7 @@ from spacefit.repository.catalog import PgCatalog
 from spacefit.repository.collaboration import PgCollaboration
 from spacefit.repository.db import Database
 from spacefit.repository.drawings import PgDrawings
+from spacefit.repository.handoff import PgHandoffs
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.leads import PgLeads
 from spacefit.repository.management import PgManagement
@@ -110,6 +111,7 @@ def application(db: Database, settings: Settings) -> FastAPI:
         development=settings.environment == "development",
     )
     services = Services(
+        handoffs=PgHandoffs(db),
         operations=Operations(PgOperations(db), runtime),
         telemetry=Telemetry(PgMonitoring(db)),
         payments=Payments(

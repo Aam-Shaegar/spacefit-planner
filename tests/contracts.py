@@ -15,6 +15,7 @@ from recognition.http import make_app
 from recognition.network import Weights
 from spacefit.domain.billing import Checkout, Offer, PaymentEvent, PaymentLink, StatementInput
 from spacefit.domain.catalog import ChangeSet, Inventory, Publication
+from spacefit.domain.handoff import Handoff, HandoffRequest
 from spacefit.domain.model import Value
 from spacefit.domain.operations import Rollout
 from spacefit.domain.reconciliation import Register
@@ -32,6 +33,7 @@ EXAMPLES: dict[str, tuple[type[Value], ...]] = {
     "api/billing.md": (Offer, StatementInput),
     "api/vision.md": (ExtractRequest, Measurements, Rollout, Rollout),
     "api/catalog.md": (Publication,),
+    "api/handoff.md": (HandoffRequest, Handoff),
     "integrations/stock.md": (ChangeSet, Inventory),
     "integrations/crm.md": (CrmMessage, Receipt, Outcome),
     "integrations/payment.md": (Checkout, PaymentLink, PaymentEvent),

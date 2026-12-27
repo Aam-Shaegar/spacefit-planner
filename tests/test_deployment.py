@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sys
 from contextlib import closing
 from secrets import token_urlsafe
 
@@ -11,11 +12,14 @@ from psycopg.errors import InsufficientPrivilege
 
 from scripts.local import postgres
 from spacefit.config import Settings
+from spacefit.domain.handoff import HandoffRequest
+from spacefit.domain.search import Scope
 from spacefit.repository.db import Database, migrate
+from spacefit.repository.handoff import PgCustody, PgHandoffs
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.reconciliation import registers
 from spacefit.repository.seed import seed
-from spacefit.roles import configure
+from spacefit.roles import configure, main
 from spacefit.runtime import read_secrets
 
 
@@ -93,16 +97,92 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
             configure(dsn, "api_runtime", "reader")
         with psycopg.connect(dsn) as owner:
             owner.execute("ALTER ROLE api_runtime LOGIN")
+            owner.execute("CREATE ROLE office LOGIN")
             owner.execute("GRANT TRUNCATE ON audit TO api_runtime")
             owner.execute("GRANT SELECT(email) ON people TO reader")
-        configure(dsn, "api_runtime", "reader")
+        monkeypatch.setenv("SPACEFIT_ENV", "development")
+        monkeypatch.setenv("SPACEFIT_ORIGIN", "http://localhost")
+        monkeypatch.setenv("SPACEFIT_ORG", "north")
+        monkeypatch.setenv("SPACEFIT_DATABASE_URL", dsn)
+        monkeypatch.delenv("SPACEFIT_CONFIG_FILE", raising=False)
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "spacefit.roles",
+                "--runtime",
+                "api_runtime",
+                "--reader",
+                "reader",
+                "--custodian",
+                "office",
+            ],
+        )
+        main()
         runtime = make_conninfo(dsn, user="api_runtime")
         observer = make_conninfo(dsn, user="reader")
         with closing(Database(runtime)) as db:
             assert PgIdentity(db).guest("north", token_urlsafe(36)).projects
+        with psycopg.connect(dsn) as owner:
+            owner.execute(
+                "UPDATE people SET email='admin@example.com',verified_at=now() WHERE id='fixture'"
+            )
+            owner.execute("INSERT INTO org_roles(org,actor,role) VALUES('north','fixture','admin')")
+        with (
+            closing(Database(runtime)) as app,
+            closing(Database(make_conninfo(dsn, user="office"))) as vault,
+        ):
+            permissions = PgHandoffs(app)
+            office = PgCustody(vault)
+            scope = Scope(org="north", project="catalog", actor="fixture")
+            revision = permissions.list_handoffs(scope).revision
+            for key, action in (
+                ("transfer", "export"),
+                ("pause", "suspend"),
+                ("unused", "suspend"),
+            ):
+                permissions.prepare_handoff(
+                    scope,
+                    HandoffRequest.model_validate(
+                        {
+                            "id": key,
+                            "kind": action,
+                            "revision": revision,
+                            "recipientDigest": "2" * 64 if action == "export" else None,
+                        }
+                    ),
+                )
+            permissions.revoke_handoff(scope, "unused")
+            body = []
+
+            def capture(rows):
+                body.extend(json.loads(row) for row in rows)
+                return "5" * 64
+
+            assert office.export("north", "transfer", "2" * 64, capture) == "5" * 64
+            assert body[-1]["counts"]["unit"] == 2
+            assert not office.suspend("north", "pause").waiting
+            office.resume("north", "pause")
+            assert {item.state for item in permissions.list_handoffs(scope).requests} == {
+                "complete",
+                "revoked",
+                "resumed",
+            }
         data, issues = registers(observer, "north")
         assert data.org == "north" and not issues
         for connection, statements in (
+            (
+                make_conninfo(dsn, user="office"),
+                [
+                    "SELECT body FROM plan_revisions",
+                    "SELECT email FROM people",
+                    "SELECT actor FROM leads",
+                    "INSERT INTO handoffs(org) VALUES('north')",
+                    "UPDATE org_roles SET role='admin'",
+                    "UPDATE handoffs SET recipient_digest=NULL",
+                    "SELECT digest FROM sessions",
+                ],
+            ),
             (
                 runtime,
                 [
@@ -112,6 +192,9 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
                     "DELETE FROM payment_receipts",
                     "CREATE TABLE foreign_table(id int)",
                     "UPDATE ledger SET units=2",
+                    "DELETE FROM handoffs",
+                    "UPDATE handoffs SET completed_at=now()",
+                    "UPDATE organizations SET enabled=false",
                 ],
             ),
             (

@@ -82,7 +82,11 @@ class PgAccounts:
 
     def issue(self, info: SessionInfo, token: str, email: str, keep_draft: bool = False) -> None:
         with self.db.transaction() as conn:
-            conn.execute("DELETE FROM challenges WHERE actor=%s", (info.actor,))
+            if not conn.execute(
+                "SELECT id FROM organizations WHERE id=%s AND enabled FOR KEY SHARE", (info.org,)
+            ).fetchone():
+                raise Forbidden("Обслуживание приостановлено")
+            conn.execute("DELETE FROM challenges WHERE org=%s AND actor=%s", (info.org, info.actor))
             conn.execute(
                 """INSERT INTO challenges(digest,org,actor,email,keep_draft,expires_at)
                 VALUES(%s,%s,%s,%s,%s,now()+interval '15 minutes')""",
@@ -91,6 +95,12 @@ class PgAccounts:
 
     def exchange(self, token: str, new_session: str) -> SessionInfo:
         with self.db.transaction() as conn:
+            if not conn.execute(
+                """SELECT 1 FROM challenges c JOIN organizations o ON o.id=c.org
+                WHERE c.digest=%s AND c.expires_at>now() AND o.enabled FOR KEY SHARE OF o""",
+                (fingerprint(token),),
+            ).fetchone():
+                raise Unauthenticated("Ссылка уже использована или устарела")
             challenge = conn.execute(
                 "DELETE FROM challenges WHERE digest=%s AND expires_at>now() RETURNING org,actor,email,keep_draft",
                 (fingerprint(token),),
@@ -106,7 +116,7 @@ class PgAccounts:
                 raise Forbidden("Сессия изменена")
             existing = conn.execute("SELECT id FROM people WHERE email=%s", (email,)).fetchone()
             if not person["email"]:
-                conn.execute("DELETE FROM sessions WHERE actor=%s", (actor,))
+                conn.execute("DELETE FROM sessions WHERE org=%s AND actor=%s", (org, actor))
                 if existing:
                     target = existing["id"]
                     attach_guest(conn, org, actor, target, email, challenge["keep_draft"])

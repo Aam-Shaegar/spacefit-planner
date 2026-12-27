@@ -177,6 +177,11 @@ class PgRecovery:
                 "rate_limits",
             ):
                 conn.execute(sql.SQL("DELETE FROM {}").format(sql.Identifier(table)))
+            present = conn.execute("SELECT to_regclass('public.handoffs') AS name").fetchone()
+            if present and present["name"]:
+                conn.execute(
+                    "UPDATE handoffs SET revoked_at=now() WHERE completed_at IS NULL AND revoked_at IS NULL"
+                )
             if not keep_shares:
                 conn.execute("UPDATE shares SET revoked_at=now() WHERE revoked_at IS NULL")
             conn.execute(

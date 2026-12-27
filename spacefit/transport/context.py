@@ -10,6 +10,7 @@ from spacefit.service.billing import Payments
 from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Forbidden, Unauthenticated
+from spacefit.service.handoff import Permissions
 from spacefit.service.identity import IdentityService, authorize, privileged
 from spacefit.service.monitoring import Telemetry
 from spacefit.service.operations import Operations
@@ -49,6 +50,7 @@ class Services:
     widgets: Widgets
     leads: LeadService
     payments: Payments
+    handoffs: Permissions
     operations: Operations
     telemetry: Telemetry
 

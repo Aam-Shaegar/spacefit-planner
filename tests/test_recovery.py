@@ -185,6 +185,10 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
         with closing(Database(dsn)) as db, db.transaction() as conn:
             seed(db, 1)
             conn.execute(
+                """INSERT INTO handoffs(org,id,actor,kind,revision)
+                VALUES('north','pending','fixture','suspend','north-42')"""
+            )
+            conn.execute(
                 "INSERT INTO sessions(digest,actor,org,expires_at) VALUES('sample','fixture','north',now()+interval '1 hour')"
             )
             conn.execute(
@@ -198,6 +202,9 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
         PgRecovery(dsn).restore(path, snapshot, False)
         assert migrate(dsn) == []
         with closing(Database(dsn)) as db, db.transaction() as conn:
+            assert conn.execute("SELECT revoked_at FROM handoffs WHERE id='pending'").fetchone()[
+                "revoked_at"
+            ]
             assert not conn.execute(
                 "SELECT 1 FROM sessions UNION SELECT 1 FROM challenges"
             ).fetchone()

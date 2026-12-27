@@ -82,6 +82,8 @@ def access(conn: Connection, scope: Scope, write: bool = False, *, lock: bool = 
     """
     if lock:
         query += " FOR UPDATE OF p"
+    if write:
+        query += " FOR KEY SHARE OF o"
     row = conn.execute(query, (scope.org, scope.project, scope.actor)).fetchone()
     if not row:
         raise Missing("Проект недоступен")

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { api } from "./api"
 import { roleNames, type Role, type Board, type Change, type Org } from "./catalogTypes"
+import { Handoffs } from "./Handoffs"
 import { Measure } from "./ui"
 
 export function Provisioning({
@@ -170,6 +171,7 @@ export function Provisioning({
           ))}
         </div>
       </div>
+      <Handoffs apply={apply} />
     </>
   )
 }

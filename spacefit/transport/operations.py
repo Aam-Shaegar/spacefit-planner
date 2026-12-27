@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from spacefit.domain.handoff import Handoff, HandoffRequest, Handoffs
 from spacefit.domain.metrics import Monitor
 from spacefit.domain.model import Identifier
 from spacefit.domain.operations import (
@@ -19,6 +20,19 @@ from spacefit.transport.context import Services
 def operations_routes(services: Services) -> APIRouter:
     router = APIRouter(prefix="/api/v1/admin")
     operations = services.operations
+
+    @router.get("/handoffs")
+    def permissions(scope: Admin) -> Handoffs:
+        return services.handoffs.list_handoffs(scope)
+
+    @router.post("/handoffs", status_code=201)
+    def allow(body: HandoffRequest, scope: Admin) -> Handoff:
+        services.accounts.throttle("handoff/" + scope.actor, 12)
+        return services.handoffs.prepare_handoff(scope, body)
+
+    @router.delete("/handoffs/{identifier}", status_code=204)
+    def revoke(identifier: Identifier, scope: Admin) -> None:
+        services.handoffs.revoke_handoff(scope, identifier)
 
     @router.get("/monitor")
     def dashboard(scope: Admin) -> Monitor:

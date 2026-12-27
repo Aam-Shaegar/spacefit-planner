@@ -23,7 +23,7 @@ def allowed(conn: Connection, org: str, complex_id: str, parent: str) -> bool:
     return bool(
         conn.execute(
             """SELECT 1 FROM organizations o JOIN complexes c ON c.org=o.id WHERE o.id=%s AND o.enabled
-        AND %s=ANY(o.domains) AND c.id=%s AND c.active FOR SHARE OF c""",
+        AND %s=ANY(o.domains) AND c.id=%s AND c.active FOR SHARE OF c FOR KEY SHARE OF o""",
             (org, parent, complex_id),
         ).fetchone()
     )
@@ -152,7 +152,7 @@ class PgWidgets(PgPilot):
             staff(conn, scope, ("admin",))
             if not conn.execute(
                 """SELECT 1 FROM complexes c JOIN organizations o ON o.id=c.org
-                WHERE c.org=%s AND c.id=%s AND c.active AND cardinality(o.domains)>0 FOR SHARE OF c""",
+                WHERE c.org=%s AND c.id=%s AND c.active AND o.enabled AND cardinality(o.domains)>0 FOR SHARE OF c FOR KEY SHARE OF o""",
                 (scope.org, campaign.complex_id),
             ).fetchone():
                 raise BadInput(

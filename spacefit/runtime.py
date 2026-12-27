@@ -21,6 +21,7 @@ ACCESS = {
     "migrate": DATABASE,
     "seed": DATABASE,
     "manage": DATABASE,
+    "custody": DATABASE,
     "roles": DATABASE | {"SPACEFIT_RUNTIME_PASSWORD", "SPACEFIT_READER_PASSWORD"},
 }
 

@@ -75,6 +75,11 @@ def grant(conn: Connection, org: str, email: str, role: str | None, by: Scope | 
                 "INSERT INTO project_access(org,project,actor,role) VALUES(%s,'catalog',%s,'editor')",
                 (org, actor),
             )
+    conn.execute(
+        """UPDATE handoffs SET revoked_at=now() WHERE actor=%s AND org=%s
+        AND completed_at IS NULL AND revoked_at IS NULL""",
+        (actor, org),
+    )
     conn.execute("UPDATE sessions SET elevated_until=NULL WHERE actor=%s AND org=%s", (actor, org))
     audit(
         conn,
