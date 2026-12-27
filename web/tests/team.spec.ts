@@ -37,7 +37,25 @@ test("Приглашение менеджера, подключение на т�
     await next.screenshot({ path: report.outputPath("team-mobile.png"), animations: "disabled" })
     await account.getByLabel("Код приглашения").fill(token)
     await account.getByRole("button", { name: "Подключить приложение" }).click()
-    await expect(account.getByRole("img", { name: /QR-код/ })).toBeVisible()
+    const stamp = account.getByRole("img", { name: /QR-код/ })
+    await expect(stamp).toBeVisible()
+    for (const width of [390, 320, 844, 390]) {
+      await next.setViewportSize({ width, height: width === 844 ? 390 : 844 })
+      await expect
+        .poll(() =>
+          stamp.evaluate((img: HTMLImageElement) => {
+            const pitch = img.naturalWidth / 6
+            return (
+              pitch > 0 &&
+              img.clientWidth % pitch === 0 &&
+              img.clientWidth <= img.parentElement!.clientWidth &&
+              img.clientHeight === img.clientWidth &&
+              img.clientWidth >= pitch * 3
+            )
+          }),
+        )
+        .toBe(true)
+    }
     await account.getByText("Ввести ключ вручную").click()
     expect(await account.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThan(
       3,

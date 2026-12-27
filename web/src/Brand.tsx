@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useLayoutEffect } from "react"
 import { Mail, Phone, Globe2, ArrowUpRight } from "lucide-react"
 import { readableAccent } from "./theme"
 import type { Site, CompanyBrand } from "./types"
@@ -93,7 +93,7 @@ export function CompanyLinks({
 }
 
 export function useIdentity(site?: Site | null) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!site) return
     const { brand } = site
     const accent = readableAccent(site.primary)

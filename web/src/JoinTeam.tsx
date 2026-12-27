@@ -1,15 +1,48 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ShieldCheck } from "lucide-react"
 import { api, message } from "./api"
 import type { Session } from "./types"
 
 type Setup = { seed: string; qr: string; id: string }
 
+function EnrollmentCode({ data }: { data: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [modules, scale] = useState(0)
+  const [limit, resize] = useState(0)
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => resize(entry.contentRect.width))
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [])
+  const pixels = modules && Math.min(5, Math.floor(limit / modules))
+  return (
+    <div ref={box} className="enroll-frame">
+      <img
+        className="enroll-qr"
+        width={pixels ? pixels * modules : 218}
+        height={pixels ? pixels * modules : 218}
+        onLoad={(event) => scale(event.currentTarget.naturalWidth / 6)}
+        alt="QR-код для добавления учётной записи"
+        src={"data:image/png;base64," + data}
+      />
+    </div>
+  )
+}
+
 export function JoinTeam({ name, joined }: { name: string; joined: (info: Session) => void }) {
   const [code, setCode] = useState("")
   const [setup, set] = useState<Setup>()
   const [error, warn] = useState("")
   const [busy, wait] = useState(false)
+  useEffect(() => {
+    if (!setup) return
+    const handle = window.setTimeout(() => {
+      set(undefined)
+      setCode("")
+      warn("Срок настройки истёк. Введите код приглашения заново.")
+    }, 600000)
+    return () => window.clearTimeout(handle)
+  }, [setup])
   return (
     <form
       className="staff-box invite-code"
@@ -66,13 +99,7 @@ export function JoinTeam({ name, joined }: { name: string; joined: (info: Sessio
             Откройте приложение для одноразовых кодов и отсканируйте QR-код. Подтвердите настройку в
             течение 10 минут.
           </p>
-          <img
-            className="enroll-qr"
-            width={218}
-            height={218}
-            alt="QR-код для добавления учётной записи"
-            src={"data:image/png;base64," + setup.qr}
-          />
+          <EnrollmentCode data={setup.qr} />
           <details>
             <summary>Ввести ключ вручную</summary>
             <p>Добавьте аккаунт по времени. Сохраните этот ключ только в своём приложении.</p>

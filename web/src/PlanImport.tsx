@@ -369,11 +369,13 @@ export type ImportProps = {
   saved: (id: string) => void
   initial?: Plan
   metadata?: Underlay
+  manualStart?: boolean
   owner: boolean
   signedIn: boolean
 }
 export function PlanImport({
   recognition,
+  manualStart,
   workspace,
   catalog,
   project,
@@ -385,7 +387,7 @@ export function PlanImport({
   signedIn,
 }: ImportProps) {
   const [asset, setAsset] = useState<Asset | null>(null)
-  const [editing, setEditing] = useState(!!initial)
+  const [editing, setEditing] = useState(!!initial || !!manualStart)
   const [recover, finish] = useState(!!initial && !!metadata?.withdrawn)
   const [reference, setReference] = useState<PageRef>()
   const [evidence, attach] = useState<Underlay | undefined>(initial ? metadata : undefined)

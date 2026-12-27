@@ -1,16 +1,15 @@
-import base64
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from secrets import token_urlsafe
 from time import time
 
-import cv2
 import httpx
-import numpy as np
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
+
+from tests.test_enrollment_code import decode
 
 pytestmark = pytest.mark.integration
 API = "/api/v1"
@@ -74,9 +73,9 @@ def test_team_issue_verify_and_revoke(team):
         assert user.get(INVITES).status_code == 403
         assert user.post(START, json={"code": token_urlsafe(24)}).status_code == 403
         setup = enroll(user, ticket)
-        qr = cv2.imdecode(np.frombuffer(base64.b64decode(setup["qr"]), np.uint8), 0)
-        decoded = cv2.QRCodeDetector().detectAndDecode(qr)[0]
-        assert decoded.startswith("otpauth://totp/") and setup["seed"] in decoded
+        token = pyotp.parse_uri(decode(setup["qr"]))
+        assert isinstance(token, pyotp.TOTP)
+        assert token.name == EMAIL and token.secret == setup["seed"]
         assert user.post(SESSION).json()["role"] is None
         body = proof(setup)
         bad = str((int(body["code"]) + 1) % 1000000).zfill(6)

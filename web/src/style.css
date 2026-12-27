@@ -258,9 +258,9 @@ details[open] summary {
 .primary {
   color: #fff;
   background: var(--accent);
-  border: 1px solid #4937c329;
+  border: 1px solid color-mix(in srgb, var(--accent) 80%, black);
   box-shadow:
-    0 3px 6px #4c35bf19,
+    0 3px 6px color-mix(in srgb, var(--accent) 11%, transparent),
     inset 0 1px #ffffff1c;
 }
 .primary:hover:not(:disabled) {
@@ -493,7 +493,7 @@ details[open] summary {
   font-size: 13px;
 }
 .item-row small {
-  color: #7564bd;
+  color: var(--accent);
   font-size: 11.5px;
 }
 .furniture-icon {
@@ -1142,8 +1142,48 @@ details[open] summary {
   padding: 38px 12px;
   text-align: center;
 }
-.empty svg {
+.empty > svg {
   color: var(--accent);
+}
+.first-plan {
+  max-width: min(420px, 92%);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  border-radius: 20px;
+  padding: clamp(20px, 4vw, 36px);
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 40px #1724420a;
+  justify-content: safe center;
+}
+.first-plan > * {
+  flex: none;
+}
+.first-plan h3 {
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+.first-plan-icon {
+  display: grid;
+  place-items: center;
+  height: 62px;
+  width: 62px;
+  border-radius: 18px;
+  background: var(--pale);
+  color: var(--accent);
+}
+.first-actions {
+  display: grid;
+  gap: 9px;
+  width: 100%;
+  margin-top: 8px;
+}
+.first-actions .primary,
+.first-actions .secondary {
+  min-height: 46px;
+}
+.first-plan .company-links {
+  justify-content: center;
 }
 .empty p {
   max-width: 310px;

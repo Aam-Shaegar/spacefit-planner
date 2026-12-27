@@ -30,3 +30,33 @@ test("Без подключения модели скан доступен дл�
     await app.close()
   }
 })
+
+test("Пустой каталог предлагает личный план без сброса несуществующих фильтров", async ({ page }) => {
+  test.skip(!process.env.SPACEFIT_TEST_DSN, "Требуется PostgreSQL")
+  const app = await server(false, true)
+  try {
+    await page.setViewportSize({ width: 1366, height: 880 })
+    await page.goto(app.origin)
+    await expect(page.getByRole("heading", { name: "Проверьте свой план" })).toBeVisible()
+    await expect(page.getByText("Свободных квартир пока нет")).toBeVisible()
+    await expect(page.getByText("Сбросить фильтры")).toHaveCount(0)
+    await expect(page.getByLabel("Сортировка")).toHaveCount(0)
+    await expect(page.getByText("SpaceFit")).toHaveCount(0)
+    await page.getByText("Загрузить план").click()
+    await expect(page.getByRole("dialog", { name: "Добавить план" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.getByRole("button", { name: "Ввести размеры вручную" }).click()
+    await expect(page.getByRole("dialog", { name: "Размеры и контуры" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Сохранить и проверить" })).toBeDisabled()
+    await page.keyboard.press("Escape")
+    await page.getByRole("button", { name: /^Варианты/ }).click()
+    await expect(page.getByText("Свободных квартир пока нет")).toBeVisible()
+    await expect(page.getByText("Сбросить фильтры")).toHaveCount(0)
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+      .toBe(0)
+  } finally {
+    await app.close()
+  }
+})

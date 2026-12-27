@@ -18,6 +18,12 @@ import { PlanEditor } from "./PlanEditor"
 import { Badge, Busy, IconButton, Modal } from "./ui"
 import { price, size, type Card, type Draft, type Progress, type Snapshot } from "./types"
 
+const plurals = new Intl.PluralRules("ru-RU")
+function unitWord(count: number) {
+  const form = plurals.select(count)
+  return form === "one" ? "квартира" : form === "few" ? "квартиры" : "квартир"
+}
+
 interface ResultsProps {
   progress: Progress | null
   snapshots: Record<string, Snapshot>
@@ -28,6 +34,7 @@ interface ResultsProps {
   compare: (id: string) => void
   details: () => void
   privateMode: boolean
+  emptyCatalog: boolean
   busy: boolean
   dirty: boolean
   viewer: boolean
@@ -42,6 +49,7 @@ export function SearchResults({
   compare,
   details,
   privateMode,
+  emptyCatalog,
   viewer,
   dirty,
   busy,
@@ -76,7 +84,7 @@ export function SearchResults({
       <div className="side-heading">
         <h2>{privateMode ? "Мои планы" : "Планировки"}</h2>
         <span className="count">{progress?.results.length || 0}</span>
-        {!privateMode && !viewer && (
+        {!privateMode && !viewer && !emptyCatalog && (
           <IconButton label="Фильтры квартир" onClick={() => setFiltering(true)}>
             <SlidersHorizontal />
           </IconButton>
@@ -91,29 +99,31 @@ export function SearchResults({
           <ArrowRight size={15} />
         </button>
       )}
-      {!privateMode && !viewer && (
+      {!privateMode && !viewer && !emptyCatalog && (
         <button className="location" onClick={() => setFiltering(true)}>
           <MapPin size={16} />
           <span>{filterText || "Все города · Любой бюджет"}</span>
           <ChevronDown size={15} />
         </button>
       )}
-      <div className="result-tools">
-        <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="suitability">Сначала подходящие</option>
-          <option value="width">По ширине прохода</option>
-          {!privateMode && <option value="price">Сначала дешевле</option>}
-        </select>
-        <button
-          className="only"
-          aria-label="Только подходящие"
-          title="Только подходящие"
-          aria-pressed={only}
-          onClick={() => setOnly(!only)}
-        >
-          <Check size={16} />
-        </button>
-      </div>
+      {!emptyCatalog && (
+        <div className="result-tools">
+          <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="suitability">Сначала подходящие</option>
+            <option value="width">По ширине прохода</option>
+            {!privateMode && <option value="price">Сначала дешевле</option>}
+          </select>
+          <button
+            className="only"
+            aria-label="Только подходящие"
+            title="Только подходящие"
+            aria-pressed={only}
+            onClick={() => setOnly(!only)}
+          >
+            <Check size={16} />
+          </button>
+        </div>
+      )}
       {busy && (
         <div className="progress" aria-live="polite">
           <Busy
@@ -129,18 +139,39 @@ export function SearchResults({
       {!busy && !results.length && (
         <div className="empty">
           <House />
-          <h3>Нет вариантов</h3>
-          <p>Попробуйте другие условия поиска или загрузите свой план.</p>
-          {!viewer && (
-            <button
-              className="link"
-              onClick={() => {
-                setOnly(false)
-                changeFilters({ city: "", rooms: null, maxPrice: null })
-              }}
-            >
-              Сбросить фильтры
+          <h3>
+            {emptyCatalog
+              ? "Свободных квартир пока нет"
+              : only && progress?.results.length
+                ? "Нет подтверждённых вариантов"
+                : "Нет вариантов"}
+          </h3>
+          <p>
+            {emptyCatalog
+              ? "Когда появятся доступные квартиры, запустите поиск ещё раз."
+              : only && progress?.results.length
+                ? "Покажите все результаты, чтобы увидеть причины и уточнить размеры."
+                : "Попробуйте другие условия поиска."}
+          </p>
+          {!emptyCatalog && only && !!progress?.results.length ? (
+            <button className="link" onClick={() => setOnly(false)}>
+              Показать все результаты
             </button>
+          ) : (
+            !emptyCatalog &&
+            !viewer &&
+            !privateMode &&
+            !!filterText && (
+              <button
+                className="link"
+                onClick={() => {
+                  setOnly(false)
+                  changeFilters({ city: "", rooms: null, maxPrice: null })
+                }}
+              >
+                Сбросить фильтры
+              </button>
+            )
           )}
         </div>
       )}
@@ -183,8 +214,7 @@ export function SearchResults({
                   <Badge status={r.status} />
                   {first && (
                     <span>
-                      {r.units.length}{" "}
-                      {r.units.length === 1 ? "квартира" : r.units.length < 5 ? "квартиры" : "квартир"}
+                      {r.units.length} {unitWord(r.units.length)}
                     </span>
                   )}
                 </div>

@@ -66,6 +66,7 @@ type Dialog =
   | "compare"
   | "upload"
   | "editPlan"
+  | "manualPlan"
   | "export"
   | "limitations"
   | null
@@ -685,10 +686,21 @@ function App() {
     return (
       <>
         <Palette />
-        {top}
+        {info && top}
         <div className="app-loading">{alert || <Busy text="Открываем проект" />}</div>
       </>
     )
+  const emptyCatalog =
+    !busy &&
+    !active &&
+    !draft.planIds.length &&
+    progress?.state === "complete" &&
+    !progress.total &&
+    !progress.query.city &&
+    progress.query.rooms === null &&
+    !progress.query.maxPrice
+  const canPublish = emptyCatalog && info.role === "admin" && !embedded
+  const personalStart = emptyCatalog && !embedded && !viewer && !canPublish
   const previous = active
     ? workspace.layouts.find((r) => r.planId === active.plan.id && r.id !== active.id)
     : undefined
@@ -799,27 +811,52 @@ function App() {
                 {busy ? (
                   <Busy text="Проверяем проходы" />
                 ) : (
-                  <div className="empty">
-                    <Box />
+                  <div className={emptyCatalog ? "empty first-plan" : "empty"}>
+                    {emptyCatalog ? (
+                      <div className="first-plan-icon">
+                        {personalStart ? <PencilRuler size={30} /> : <Building2 size={30} />}
+                      </div>
+                    ) : (
+                      <Box />
+                    )}
                     <h3>
-                      {progress?.state === "complete" && !progress.total
-                        ? "Нет планировок по выбранным условиям"
-                        : "План не выбран"}
+                      {canPublish
+                        ? "Подготовьте каталог квартир"
+                        : personalStart
+                          ? "Проверьте свой план"
+                          : emptyCatalog
+                            ? "Сейчас нет квартир в продаже"
+                            : progress?.state === "complete" && !progress.total
+                              ? "Нет планировок по выбранным условиям"
+                              : "План не выбран"}
                     </h3>
                     <p>
-                      {brand?.subtitle ||
-                        (embedded
-                          ? "Измените условия или проверьте доступность квартир позже."
-                          : "Измените условия поиска или проверьте собственную планировку.")}
+                      {canPublish
+                        ? "Добавьте квартиру в кабинете и опубликуйте проверенную планировку. Здесь появится результат подбора."
+                        : personalStart
+                          ? "Укажите размеры комнаты и дверных проёмов. Мы подберём расстановку мебели и проверим ширину прохода."
+                          : emptyCatalog
+                            ? "Вернитесь позже или свяжитесь с отделом продаж."
+                            : embedded
+                              ? "Измените условия или проверьте доступность квартир позже."
+                              : "Измените условия поиска или проверьте собственную планировку."}
                     </p>
-                    {info.role === "admin" &&
-                    !workspace.layouts.length &&
-                    !progress?.total &&
-                    !embedded ? (
+                    {canPublish ? (
                       <button className="primary" onClick={() => open("staff")}>
                         <Building2 size={17} />
                         Настроить каталог
                       </button>
+                    ) : personalStart ? (
+                      <div className="first-actions">
+                        <button className="primary" onClick={() => open("manualPlan")}>
+                          <PencilRuler size={17} />
+                          Ввести размеры вручную
+                        </button>
+                        <button className="secondary" onClick={() => open("upload")}>
+                          <FileUp size={17} />
+                          Загрузить план
+                        </button>
+                      </div>
                     ) : !embedded && !viewer ? (
                       <button className="primary" onClick={() => open("upload")}>
                         <PencilRuler size={17} />
@@ -837,7 +874,7 @@ function App() {
               </div>
             )}
             <div className="board-top">
-              {!embedded && (
+              {!embedded && !emptyCatalog && (
                 <button className="secondary upload" disabled={viewer} onClick={() => open("upload")}>
                   <FileUp size={17} />
                   Загрузить план
@@ -878,6 +915,7 @@ function App() {
         </section>
         <SearchResults
           progress={progress}
+          emptyCatalog={emptyCatalog}
           snapshots={snapshots}
           selected={active || undefined}
           filters={draft.filters}
@@ -1024,8 +1062,9 @@ function App() {
           plan={privateSearch}
         />
       )}
-      {(modal === "upload" || modal === "editPlan") && (
+      {(modal === "upload" || modal === "editPlan" || modal === "manualPlan") && (
         <PlanImport
+          manualStart={modal === "manualPlan"}
           recognition={!!info.recognitionEnabled}
           metadata={underlay.source}
           signedIn={!!info.email}

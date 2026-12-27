@@ -49,6 +49,21 @@ class SmtpMail:
             client.send_message(message)
 
 
+def enrollment_uri(info: SessionInfo, secret: str) -> str:
+    account = info.email or info.actor
+    issuer = (info.site.brand.title if info.site else info.name).replace(":", " ").strip()[
+        :48
+    ] or info.org
+    totp = pyotp.TOTP(secret)
+    compact = info.org[:36]
+    uri = totp.provisioning_uri(name=account, issuer_name=issuer)
+    if len(uri) > 175:
+        uri = totp.provisioning_uri(name=account, issuer_name=compact)
+    if len(uri) > 175:
+        uri = totp.provisioning_uri(name=info.actor[:32], issuer_name=compact)
+    return uri
+
+
 def qr_image(uri: str) -> str:
     qr = qrencoder.QRCode(None, qrencoder.QRErrorCorrectLevel.M)
     qr.addData(uri)
@@ -75,10 +90,7 @@ class TotpVerifier:
         if not self.vault or not info.email:
             raise Unavailable("Не подключена регистрация")
         secret = pyotp.random_base32()
-        issuer = (info.site.brand.title if info.site else info.name).replace(":", " ")[
-            :48
-        ].strip() or info.org
-        uri = pyotp.TOTP(secret).provisioning_uri(name=info.email, issuer_name=issuer)
+        uri = enrollment_uri(info, secret)
         output = Enrollment(id=key, seed=secret, qr=qr_image(uri))
         return output, self.vault.encrypt(f"{info.org}/{info.actor}/{secret}".encode())
 
