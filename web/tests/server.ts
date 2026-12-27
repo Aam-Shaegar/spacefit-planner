@@ -29,6 +29,12 @@ export async function server(withModels = false) {
       child.stdin.write("contact\n")
       return read()
     },
+    async followEmail(page: Page) {
+      child.stdin.write("login\n")
+      const token = await read()
+      await page.goto("about:blank")
+      await page.goto(info.origin + "/#login=" + token)
+    },
     async openAdmin(page: Page) {
       await page.goto(info.origin + "/#login=" + info.link)
       await page.getByRole("button", { name: "Кабинет", exact: true }).click()

@@ -86,7 +86,7 @@ def serve(
                         ).raise_for_status()
                 print("paid", flush=True)
             if command.strip() == "plan":
-                scope = Scope(org="north", project=guest.projects[0].id, actor=actor)
+                scope = Scope(org="north", project=info.projects[0].id, actor=actor)
                 pdf = pdf_bytes(render(Template(450, 340, 50, False, 1), "pdf", 0, 91))
                 PgAssets(db).register(
                     scope,
@@ -101,6 +101,8 @@ def serve(
                 plan = room_plan(revision="personal").model_copy(update={"title": "Комната из PDF"})
                 PgPlanRepository(db).append(scope, plan, None, asset_id="drawing", page=0)
                 print("plan", flush=True)
+            if command.strip() == "login":
+                print(re.search(r"#login=([\w-]+)", mail.messages[-1])[1], flush=True)
             if command.strip() == "contact":
                 print(re.search(r"Код ([0-9]{6})", mail.messages[-1])[1], flush=True)
             if command.strip() == "code":

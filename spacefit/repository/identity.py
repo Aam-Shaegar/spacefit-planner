@@ -13,7 +13,9 @@ def fingerprint(value: str) -> str:
     return sha256(value.encode()).hexdigest()
 
 
-def create_project(conn: Connection, org: str, actor: str, name: str, guest: bool) -> Scope:
+def create_project(
+    conn: Connection, org: str, actor: str, name: str, guest: bool, *, welcome: bool = False
+) -> Scope:
     scope = Scope(org=org, project=uid(), actor=actor)
     args = (org, scope.project, actor)
     conn.execute(
@@ -29,7 +31,7 @@ def create_project(conn: Connection, org: str, actor: str, name: str, guest: boo
         "INSERT INTO furniture(org,project,author,id,body) VALUES(%s,%s,%s,%s,%s)",
         (*args, starter.id, json_value(starter)),
     )
-    audit(conn, scope, "project.create", scope.project)
+    audit(conn, scope, "project.welcome" if welcome else "project.create", scope.project)
     return scope
 
 
@@ -76,7 +78,7 @@ def guest_session(
 ) -> SessionInfo:
     actor = uid()
     conn.execute("INSERT INTO people(id) VALUES(%s)", (actor,))
-    create_project(conn, org, actor, "Мой проект", True)
+    create_project(conn, org, actor, "Мой проект", True, welcome=True)
     conn.execute(
         """INSERT INTO sessions(digest,org,actor,expires_at,widget_complex,widget_parent,participant)
         VALUES(%s,%s,%s,now()+interval '24 hours',%s,%s,%s)""",

@@ -1,7 +1,67 @@
+from spacefit.domain.search import Scope
 from spacefit.domain.views import SessionInfo
-from spacefit.repository.db import Database
+from spacefit.repository.db import Connection, Database, audit
 from spacefit.repository.identity import fingerprint, session_info
 from spacefit.service.errors import Forbidden, Unauthenticated
+
+
+def attach_guest(
+    conn: Connection, org: str, guest: str, owner: str, email: str, keep_draft: bool
+) -> None:
+    candidates = conn.execute(
+        """SELECT id FROM projects WHERE org=%s AND owner_id=%s AND kind='private'
+        AND expires_at>now() ORDER BY id FOR UPDATE""",
+        (org, guest),
+    ).fetchall()
+    if not candidates:
+        return
+    keep_all = (
+        keep_draft
+        or not conn.execute(
+            """SELECT 1 FROM projects WHERE org=%s AND owner_id=%s AND kind='private'
+        AND expires_at IS NULL LIMIT 1""",
+            (org, owner),
+        ).fetchone()
+    )
+    for row in candidates:
+        project = row["id"]
+        if not keep_all:
+            actions = conn.execute(
+                """SELECT bool_or(action='project.welcome') AND
+                bool_and(action IN ('project.welcome','search.preview','search.refresh')) AS untouched
+                FROM audit WHERE org=%s AND project=%s""",
+                (org, project),
+            ).fetchone()
+            if actions and actions["untouched"]:
+                continue
+        keys = (owner, org, project, guest)
+        conn.execute(
+            "UPDATE projects SET owner_id=%s,expires_at=NULL WHERE org=%s AND id=%s AND owner_id=%s",
+            keys,
+        )
+        conn.execute(
+            """UPDATE project_access SET actor=%s WHERE org=%s AND project=%s
+            AND actor=%s AND role='owner'""",
+            keys,
+        )
+        conn.execute("UPDATE searches SET actor=%s WHERE org=%s AND project=%s AND actor=%s", keys)
+        conn.execute(
+            """UPDATE jobs SET actor=%s,lease=NULL,state='pending',
+            attempt=CASE WHEN state='running' THEN greatest(0,attempt-1) ELSE attempt END,
+            ready_at=CASE WHEN state='running' THEN now() ELSE ready_at END
+            WHERE org=%s AND project=%s AND actor=%s AND state IN ('pending','running')""",
+            keys,
+        )
+        conn.execute(
+            """UPDATE leads SET actor=%s WHERE org=%s AND project=%s AND actor=%s
+            AND email=%s AND erased_at IS NULL""",
+            (*keys, email),
+        )
+        conn.execute(
+            "DELETE FROM email_codes WHERE org=%s AND project=%s AND actor=%s",
+            (org, project, guest),
+        )
+        audit(conn, Scope(org=org, project=project, actor=owner), "project.attach", guest)
 
 
 class PgAccounts:
@@ -20,19 +80,19 @@ class PgAccounts:
             ).fetchone()
             return bool(row and row["hits"] <= limit)
 
-    def issue(self, info: SessionInfo, token: str, email: str) -> None:
+    def issue(self, info: SessionInfo, token: str, email: str, keep_draft: bool = False) -> None:
         with self.db.transaction() as conn:
             conn.execute("DELETE FROM challenges WHERE actor=%s", (info.actor,))
             conn.execute(
-                """INSERT INTO challenges(digest,org,actor,email,expires_at)
-                VALUES(%s,%s,%s,%s,now()+interval '15 minutes')""",
-                (fingerprint(token), info.org, info.actor, email),
+                """INSERT INTO challenges(digest,org,actor,email,keep_draft,expires_at)
+                VALUES(%s,%s,%s,%s,%s,now()+interval '15 minutes')""",
+                (fingerprint(token), info.org, info.actor, email, keep_draft),
             )
 
     def exchange(self, token: str, new_session: str) -> SessionInfo:
         with self.db.transaction() as conn:
             challenge = conn.execute(
-                "DELETE FROM challenges WHERE digest=%s AND expires_at>now() RETURNING org,actor,email",
+                "DELETE FROM challenges WHERE digest=%s AND expires_at>now() RETURNING org,actor,email,keep_draft",
                 (fingerprint(token),),
             ).fetchone()
             if not challenge:
@@ -49,16 +109,7 @@ class PgAccounts:
                 conn.execute("DELETE FROM sessions WHERE actor=%s", (actor,))
                 if existing:
                     target = existing["id"]
-                    conn.execute(
-                        """UPDATE projects SET owner_id=%s WHERE org=%s AND owner_id=%s AND kind='private'
-                        AND expires_at>now()""",
-                        (target, org, actor),
-                    )
-                    conn.execute(
-                        """UPDATE project_access SET actor=%s WHERE org=%s AND actor=%s
-                        AND role='owner' AND project IN (SELECT id FROM projects WHERE org=%s AND owner_id=%s)""",
-                        (target, org, actor, org, target),
-                    )
+                    attach_guest(conn, org, actor, target, email, challenge["keep_draft"])
                     actor = target
                 else:
                     conn.execute(

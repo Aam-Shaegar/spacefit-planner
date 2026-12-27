@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import EmailStr, Field
+from pydantic import EmailStr, Field, StrictBool
 
 from spacefit.domain.assets import Asset
 from spacefit.domain.model import (
@@ -21,6 +21,10 @@ class ProjectName(Value):
 
 class Email(Value):
     email: EmailStr
+
+
+class LoginEmail(Email):
+    keep_draft: StrictBool = False
 
 
 class Invitation(Email):

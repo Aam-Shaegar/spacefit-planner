@@ -167,7 +167,9 @@ class PgCollaboration(PgProjects):
         with self.db.transaction() as conn:
             access(conn, scope)
             snapshot(conn, scope.org, scope.project, layout_id)
-            return enqueue(conn, scope, "export", {"layoutId": layout_id})
+            identifier = enqueue(conn, scope, "export", {"layoutId": layout_id})
+            audit(conn, scope, "export.start", identifier)
+            return identifier
 
     def job(self, scope: Scope, identifier: str) -> JobInfo:
         with self.db.transaction() as conn:

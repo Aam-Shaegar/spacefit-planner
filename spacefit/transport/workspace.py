@@ -5,10 +5,10 @@ from starlette.concurrency import run_in_threadpool
 
 from spacefit.domain.assets import Asset
 from spacefit.domain.collaboration import (
-    Email,
     Factor,
     Invitation,
     JobInfo,
+    LoginEmail,
     MagicToken,
     Note,
     PlanEdit,
@@ -41,8 +41,8 @@ def routes(s: Services) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
 
     @router.post("/auth/email", status_code=202)
-    def email(body: Email, user: User) -> dict:
-        s.accounts.request(user, body.email)
+    def email(body: LoginEmail, user: User) -> dict:
+        s.accounts.request(user, body.email, body.keep_draft)
         return {"sent": True}
 
     @router.post("/auth/verify")

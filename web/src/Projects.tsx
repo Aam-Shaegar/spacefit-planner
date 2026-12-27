@@ -19,10 +19,12 @@ import { Wallet } from "./Payments"
 
 export function Profile({
   info,
+  keepDraft,
   onClose,
   logout,
 }: {
   info: Session
+  keepDraft: boolean
   onClose: () => void
   logout: () => void
 }) {
@@ -56,7 +58,7 @@ export function Profile({
             setBusy(true)
             setError("")
             try {
-              await api("/auth/email", "POST", { email })
+              await api("/auth/email", "POST", { email, ...(keepDraft && { keepDraft }) })
               setSent(true)
             } catch (e) {
               setError(message(e))

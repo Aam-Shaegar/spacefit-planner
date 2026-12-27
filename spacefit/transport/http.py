@@ -56,7 +56,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
             await task
 
     app = FastAPI(
-        title="SpaceFit", version="1.5.0", docs_url=None, redoc_url=None, lifespan=lifespan
+        title="SpaceFit", version="1.6.0", docs_url=None, redoc_url=None, lifespan=lifespan
     )
     app.state.services = services
     app.state.origin = origin

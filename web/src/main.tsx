@@ -299,7 +299,8 @@ function App() {
         }
       }
       const serialized = JSON.stringify(body)
-      const key = attempt.current?.body === serialized ? attempt.current.key : uuid()
+      const key =
+        attempt.current?.body === serialized ? attempt.current.key : (initial ? "welcome-" : "") + uuid()
       attempt.current = { body: serialized, key }
       const job = quote?.pending
         ? { id: quote.pending }
@@ -920,6 +921,7 @@ function App() {
       {modal === "account" && (
         <Profile
           info={info}
+          keepDraft={dirty || info.projects.some((p) => Boolean(draftStore.getItem(keyFor(p.id))))}
           onClose={close}
           logout={async () => {
             try {

@@ -15,7 +15,9 @@ class SecondFactor(Protocol):
 
 
 class AccountStore(Protocol):
-    def issue(self, info: SessionInfo, token: str, email: str) -> None: ...
+    def issue(
+        self, info: SessionInfo, token: str, email: str, keep_draft: bool = False
+    ) -> None: ...
     def exchange(self, token: str, new_session: str) -> SessionInfo: ...
     def elevate(self, token: str, tick: int) -> None: ...
     def allow(self, bucket: str, limit: int, seconds: int) -> bool: ...
@@ -32,7 +34,7 @@ class AccountService:
         if not self.store.allow(key, limit, seconds):
             raise TooMany("Слишком много запросов. Повторите позже.")
 
-    def request(self, info: SessionInfo, email: str) -> None:
+    def request(self, info: SessionInfo, email: str, keep_draft: bool = False) -> None:
         if info.widget_complex:
             raise Forbidden("Откройте полную версию для входа")
         email = email.casefold()
@@ -41,7 +43,7 @@ class AccountService:
         self.throttle(f"email/{email}", 3, 600)
         self.throttle(f"actor/{info.actor}", 4, 600)
         token = token_urlsafe(32)
-        self.store.issue(info, token, email)
+        self.store.issue(info, token, email, keep_draft)
         self.mail.send(
             email,
             "Вход в SpaceFit",

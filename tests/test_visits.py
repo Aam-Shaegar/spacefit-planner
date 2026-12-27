@@ -226,3 +226,31 @@ def test_guest_proof_limits_and_sale_during_booking(crm):
             client.post(LEADS, headers={"Idempotency-Key": "second"}, json=another).status_code
             == 403
         )
+
+
+@pytest.mark.parametrize("recipient", [MAIL, "guest@example.org"])
+def test_profile_can_manage_guest_visit_only_with_same_address(crm, recipient):
+    _, db, settings, stand, mail = crm
+    with httpx.Client(base_url=settings.origin, trust_env=False) as client:
+        project = client.post("/api/v1/session").raise_for_status().json()["projects"][0]["id"]
+        worker, body = request_body(client, db, settings)
+        body["email"] = recipient
+        challenge = client.post(CONTACTS, json={"email": recipient}).raise_for_status().json()["id"]
+        code = re.search(r"Код ([0-9]{6})", mail.messages[-1])[1]
+        verification = client.post(
+            CONTACTS + "/verify", json={"challenge": challenge, "code": code}
+        ).raise_for_status()
+        body["confirmation"] = verification.json()["id"]
+        lead = client.post(LEADS, headers=KEY, json=body).raise_for_status().json()
+        client.post("/api/v1/auth/email", json={"email": MAIL}).raise_for_status()
+        link = re.search(r"#login=([\w-]+)", mail.messages[-1])[1]
+        info = client.post("/api/v1/auth/verify", json={"token": link}).raise_for_status().json()
+        assert {item["id"] for item in info["projects"]} >= {project}
+        client.headers["X-Project-Id"] = project
+        assert worker.once(("crm",)) and len(stand.calls) == 1
+        visits = client.get(LEADS).raise_for_status().json()
+        assert [row["id"] for row in visits] == ([lead["id"]] if recipient == MAIL else [])
+        cancel = client.post(
+            LEADS + "/" + lead["id"] + "/cancel", params={"expected": lead["revision"]}
+        )
+        assert cancel.status_code == (200 if recipient == MAIL else 403)

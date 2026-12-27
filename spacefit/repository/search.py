@@ -125,7 +125,12 @@ class PgSearchRepository:
                 "INSERT INTO searches(org,project,actor,id,request_key,query) VALUES(%s,%s,%s,%s,%s,%s)",
                 (*keys, job, key, json_value(query)),
             )
-            audit(conn, scope, "search.start", job)
+            preview = (
+                key.startswith("welcome-")
+                and query.furniture_revision == "home-7"
+                and not query.plan_revisions
+            )
+            audit(conn, scope, "search.preview" if preview else "search.start", job)
             return job
 
     def furniture(self, scope: Scope, revision: str) -> FurnitureRevision:
