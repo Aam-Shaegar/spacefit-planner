@@ -2,7 +2,6 @@ import argparse
 import json
 import os
 import platform
-import socket
 import subprocess
 import sys
 import time
@@ -16,6 +15,7 @@ from uuid import uuid4
 import httpx
 import psycopg
 
+from scripts.local import api, environment, free_port, process
 from spacefit.example import home, passage
 from spacefit.repository.db import Database, migrate
 from spacefit.repository.seed import seed
@@ -28,29 +28,10 @@ REQUIRED = 19
 
 
 @contextmanager
-def process(env: dict[str, str], *args: str):
-    child = subprocess.Popen([sys.executable, "-m", "spacefit.cli", *args], env=env)
-    try:
-        yield child
-    finally:
-        if child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(10)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
-
-
-@contextmanager
 def stand(dsn: str, workers: int, processes: int):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = free_port()
     origin = f"http://127.0.0.1:{port}"
-    env = {
-        k: v for k, v in os.environ.items() if k in {"HOME", "PATH", "LANG", "TMPDIR", "SYSTEMROOT"}
-    }
+    env = environment()
     env.update(
         SPACEFIT_DATABASE_URL=dsn,
         SPACEFIT_ORIGIN=origin,
@@ -74,22 +55,16 @@ def stand(dsn: str, workers: int, processes: int):
         database.close()
     with ExitStack() as stack:
         services = [
-            stack.enter_context(process(env, "worker", "--kinds", "search"))
+            stack.enter_context(
+                process(
+                    sys.executable, "-m", "spacefit.cli", "worker", "--kinds", "search", env=env
+                )
+            )
             for _ in range(processes)
         ]
-        services.append(stack.enter_context(process(env, "api", "--port", str(port))))
-        with httpx.Client(base_url=origin, timeout=2, trust_env=False) as http:
-            deadline = time.monotonic() + 30
-            while True:
-                if time.monotonic() > deadline or any(
-                    service.poll() is not None for service in services
-                ):
-                    raise RuntimeError("Нагрузочный стенд не запустился")
-                try:
-                    if http.get("/health/ready").is_success:
-                        break
-                except httpx.TransportError:
-                    time.sleep(0.1)
+        stack.enter_context(api(env, port))
+        if any(service.poll() is not None for service in services):
+            raise RuntimeError("Обработчик не запустился")
         yield origin
 
 
@@ -166,12 +141,15 @@ def wait_complete(dsn: str) -> dict:
                 FROM searches s JOIN jobs j USING(org,project,id)""",
                 (TYPES,),
             ).fetchone()
-            if counts[2] or counts[0] > CLIENTS:
+            if not counts or counts[2] or counts[0] > CLIENTS:
                 raise RuntimeError("Нештатное завершение расчёта")
             if counts[1] == CLIENTS:
-                total, verified = conn.execute(
+                totals = conn.execute(
                     "SELECT count(*),count(*) FILTER(WHERE body->>'status'='verified' AND NOT stale) FROM layouts"
                 ).fetchone()
+                if not totals:
+                    raise RuntimeError("Нет итогов расчёта")
+                total, verified = totals
                 if counts[3] != CLIENTS or total != CLIENTS * TYPES:
                     raise RuntimeError("Неполная обработка")
                 return {

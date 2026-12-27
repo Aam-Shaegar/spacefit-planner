@@ -170,11 +170,12 @@ def save_review(client, key, headers, plan_id="revised", expected="p17-4"):
             {"start": [68, 55], "end": [68, 395], "lengthMm": 3400},
         ],
     }
-    proposal = (
-        client.post(endpoint + "/scale", json=controls, headers=headers)
-        .raise_for_status()
-        .json()["proposed"]
+    calibration = (
+        client.post(endpoint + "/scale", json=controls, headers=headers).raise_for_status().json()
     )
+    assert calibration["status"] == "ready", calibration["reasons"]
+    proposal = calibration["proposed"]
+    assert proposal
     review = {
         "predictionId": key,
         "measures": controls,
@@ -325,3 +326,38 @@ def test_measured_unsafe_result_stops_private_plan_and_rejects_late_search(
         assert not conn.execute(
             "SELECT * FROM recognitions WHERE project=%s", (project,)
         ).fetchall()
+
+
+def test_assignment_changes_container_without_moving_control_points(vision_model):
+    from io import BytesIO
+
+    import numpy as np
+    from PIL import Image
+
+    from recognition.predict import predict
+    from spacefit.domain.vision import Measurements
+    from spacefit.service.scale import ScaleCalibrator
+
+    reference = None
+    for project in ("room1", "room2", "catalog"):
+        for trial in (False, True):
+            content, operation = drawing(project, trial)
+            assert (int(operation[:12], 16) % 20 == 0) == trial
+            with Image.open(BytesIO(content)) as image:
+                assert image.size == (587, 482)
+                pixels = np.asarray(image)
+            if reference is None:
+                reference = pixels
+            assert np.array_equal(reference, pixels)
+    result = predict(np.rot90(reference), vision_model[2])
+    measurements = Measurements.model_validate(
+        {
+            "marks": [
+                {"start": [68, 55], "end": [518, 55], "lengthMm": 4500},
+                {"start": [68, 55], "end": [68, 395], "lengthMm": 3400},
+            ]
+        }
+    )
+    estimate = ScaleCalibrator().fit(measurements, result)
+    assert estimate.status == "needs_measurement" and estimate.calibration is None
+    assert "Точка за пределами выбранной области" in estimate.reasons

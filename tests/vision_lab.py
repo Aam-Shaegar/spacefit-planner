@@ -4,12 +4,14 @@ import socket
 import time
 from contextlib import ExitStack, contextmanager
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Thread
 
-import cv2 as cv
 import uvicorn
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 from recognition.http import make_app
 from recognition.network import Weights
@@ -20,9 +22,14 @@ from training.corpus import Template, render
 
 
 def drawing(project, trial):
-    for seed in range(99, 600):
-        picture = render(Template(450, 340, 50, False, 2), "scan", 0, seed)
-        content = cv.imencode(".png", picture.image)[1].tobytes()
+    picture = render(Template(450, 340, 50, False, 2), "scan", 0, 99)
+    image = Image.fromarray(picture.image)
+    for index in range(512):
+        metadata = PngInfo()
+        metadata.add_text("Sequence", str(index))
+        stream = BytesIO()
+        image.save(stream, format="PNG", pnginfo=metadata, compress_level=1)
+        content = stream.getvalue()
         hash_file = sha256(content).hexdigest()
         operation = sha256(
             f"north/{project}/{hash_file}/0/{Crop().model_dump_json()}".encode()

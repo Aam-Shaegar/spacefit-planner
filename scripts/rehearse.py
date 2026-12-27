@@ -40,7 +40,9 @@ KEY = {"Idempotency-Key": "rehearsal"}
 def login(client, mailbox):
     client.post("/api/v1/session").raise_for_status()
     client.post("/api/v1/auth/email", json={"email": MAIL}).raise_for_status()
-    token = re.search(r"#login=([\w-]+)", mailbox.messages[-1])[1]
+    match = re.search(r"#login=([\w-]+)", mailbox.messages[-1])
+    assert match
+    token = match[1]
     result = client.post("/api/v1/auth/verify", json={"token": token}).raise_for_status().json()
     assert result["actor"] == "operator"
     return result["projects"][0]["id"]
