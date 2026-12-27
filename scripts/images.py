@@ -1,9 +1,11 @@
 import argparse
 import io
 import json
+import os
 import re
 import tarfile
 import tomllib
+import traceback
 from email.parser import BytesHeaderParser
 from hashlib import file_digest, sha256
 from pathlib import Path, PurePosixPath
@@ -175,7 +177,33 @@ def validate_config(config: dict) -> None:
         raise ValueError("Неизвестная переменная сборки")
 
 
-def check_metadata(bundle: tarfile.TarFile, layer_names: set[str]) -> None:
+def legacy_layer(value: dict) -> bool:
+    return bool(
+        value.get("os") == "linux"
+        and re.fullmatch(r"[a-f0-9]{64}", str(value.get("id")))
+        and ("parent" not in value or re.fullmatch(r"[a-f0-9]{64}", str(value["parent"])))
+        and isinstance(value.get("created"), str)
+        and not value.keys()
+        - {
+            "id",
+            "parent",
+            "created",
+            "os",
+            "architecture",
+            "container_config",
+            "config",
+            "docker_version",
+            "comment",
+            "container",
+            "author",
+            "variant",
+        }
+    )
+
+
+def check_metadata(
+    bundle: tarfile.TarFile, layer_names: set[str], legacy: dict[str, dict[str, str]] | None = None
+) -> None:
     for entry in bundle.getmembers():
         if not entry.isfile() or entry.name in layer_names:
             continue
@@ -185,6 +213,8 @@ def check_metadata(bundle: tarfile.TarFile, layer_names: set[str]) -> None:
         value = json.loads(text)
         if SENSITIVE.search(text):
             raise ValueError("Закрытые сведения в описании сборки")
+        if entry.name == "repositories" and value != legacy:
+            raise ValueError("Устаревший указатель образа расходится с манифестом")
         if entry.name.startswith("blobs/") and not (
             isinstance(value, dict)
             and (
@@ -195,6 +225,8 @@ def check_metadata(bundle: tarfile.TarFile, layer_names: set[str]) -> None:
                     "application/vnd.docker.distribution.manifest.v2+json",
                 }
                 or "predicateType" in value
+                or legacy is not None
+                and legacy_layer(value)
                 or "architecture" in value
                 and "config" in value
             )
@@ -213,6 +245,7 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
     }
     results: dict[str, dict] = {}
     layers = {}
+    references: dict[str, dict[str, str]] = {}
     with tarfile.open(source) as bundle:
         names = set()
         for item in bundle:
@@ -223,7 +256,12 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
                 digest = checksum(file(bundle, item))
                 if item.name != "blobs/sha256/" + digest:
                     raise ValueError("Контрольная сумма объекта не совпала")
-            elif item.isfile() and item.name not in {"manifest.json", "index.json", "oci-layout"}:
+            elif item.isfile() and item.name not in {
+                "manifest.json",
+                "index.json",
+                "oci-layout",
+                "repositories",
+            }:
                 raise ValueError("Требуется формат архива Docker с объектами OCI")
         for record in json.load(file(bundle, "manifest.json")):
             tags = record.get("RepoTags") or []
@@ -232,6 +270,8 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
             ):
                 raise ValueError("Ожидается один тег сборки SpaceFit на каждый образ")
             label = match[1]
+            repository, tag = tags[0].split(":")
+            references[repository] = {tag: record["Layers"][-1].split("/")[-1]}
             if label in results:
                 raise ValueError("Две сборки одного компонента")
             config = json.load(file(bundle, record["Config"]))
@@ -269,7 +309,7 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
                 "applicationFiles": len(actual),
                 "python": dict(sorted(packages)),
             }
-        check_metadata(bundle, set(layers))
+        check_metadata(bundle, set(layers), references if "repositories" in names else None)
     if set(results) != {"api", "ml", "train", "web"}:
         raise ValueError("Нужны образы api, ml, train и web")
     with source.open("rb") as handle:
@@ -287,11 +327,17 @@ def main() -> None:
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--web", type=Path, default=Path("web/dist"))
     args = parser.parse_args()
-    print(
-        json.dumps(
-            check_bundle(args.archive, args.revision, args.web), ensure_ascii=False, indent=2
-        )
-    )
+    try:
+        report = check_bundle(args.archive, args.revision, args.web)
+    except Exception as error:
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            frames = traceback.extract_tb(error.__traceback__)
+            lines = [str(frame.lineno) for frame in frames if frame.filename == __file__]
+            print(
+                f"::error file=scripts/images.py,line={lines[-1]}::{type(error).__name__} {'/'.join(lines)}"
+            )
+        raise
+    print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

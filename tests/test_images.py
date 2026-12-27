@@ -99,3 +99,22 @@ def test_unknown_metadata_and_unexpected_environment():
         data = layer([("blobs/sha256/example", json.dumps(value).encode())])
         with tarfile.open(fileobj=data) as archive, pytest.raises(ValueError):
             check_metadata(archive, set())
+
+
+def test_classic_docker_references_must_match_last_layer():
+    references = {"spacefit-api": {"lab": "a" * 64}}
+    legacy = {"id": "b" * 64, "created": "1970-01-01T00:00:00Z", "os": "linux"}
+    metadata = [
+        ("repositories", json.dumps(references).encode()),
+        ("blobs/sha256/example", json.dumps(legacy).encode()),
+    ]
+    with tarfile.open(fileobj=layer(metadata)) as archive:
+        check_metadata(archive, set(), references)
+        with pytest.raises(ValueError):
+            check_metadata(archive, set(), {"spacefit-api": {"lab": "c" * 64}})
+    with tarfile.open(fileobj=layer(metadata[1:])) as archive, pytest.raises(ValueError):
+        check_metadata(archive, set())
+    for update in ({"parent": "unknown"}, {"unknown": "value"}, {"id": "bad"}):
+        metadata[1] = ("blobs/sha256/example", json.dumps(legacy | update).encode())
+        with tarfile.open(fileobj=layer(metadata)) as archive, pytest.raises(ValueError):
+            check_metadata(archive, set(), references)
