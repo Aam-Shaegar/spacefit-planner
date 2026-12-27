@@ -103,7 +103,7 @@ class PlanRevision(Value):
     obstacles: tuple[Obstacle, ...] = Field(default=(), max_length=128)
     tolerance_mm: Offset = 25
     checked: bool = False
-    source: Literal["synthetic", "partner", "scan", "manual", "pdf"] = "manual"
+    source: Literal["synthetic", "partner", "scan", "manual", "pdf", "photo"] = "manual"
     extractor: Name = "manual"
     calibration: Calibration | None = None
     reviewed_by: Identifier | None = None
@@ -115,7 +115,7 @@ class PlanRevision(Value):
             raise ValueError("У каждого объекта должен быть свой идентификатор")
         if self.checked and (not self.rooms or not self.reviewed_by):
             raise ValueError("Для подтверждения нужны обмер и автор проверки")
-        if self.checked and self.source in {"scan", "pdf"} and self.calibration is None:
+        if self.checked and self.source in {"scan", "pdf", "photo"} and self.calibration is None:
             raise ValueError("Проверьте масштаб по двум осям")
         polygons = [Polygon(r.outline) for r in self.rooms]
         for i, room in enumerate(polygons):

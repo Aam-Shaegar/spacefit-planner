@@ -153,7 +153,7 @@ class CatalogSync:
     def draft(self, scope: Scope, body: PlanDraft) -> Started:
         if not body.confirmed:
             raise BadInput("confirmed", "Проверьте размеры и контуры")
-        if body.plan.source in {"scan", "pdf"}:
+        if body.plan.source in {"scan", "pdf", "photo"}:
             raise BadInput("source", "Сохраните распознанный план через проверку масштаба")
         try:
             plan = PlanRevision.model_validate(

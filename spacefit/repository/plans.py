@@ -36,6 +36,7 @@ class PgPlanRepository:
         evidence: Evidence | None = None,
     ) -> None:
         with self.db.transaction() as conn:
+            conn.execute("SELECT id FROM organizations WHERE id=%s FOR SHARE", (scope.org,))
             access(conn, scope, True, lock=True)
             keys = (scope.org, scope.project, plan.type_id)
             before = conn.execute(

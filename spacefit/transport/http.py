@@ -21,6 +21,7 @@ from spacefit.service.identity import authorize
 from spacefit.transport.billing import billing_routes
 from spacefit.transport.catalog import catalog_routes, stock_routes
 from spacefit.transport.context import Services, editable, project, session
+from spacefit.transport.operations import operations_routes
 from spacefit.transport.vision import recognition_routes
 from spacefit.transport.visits import visit_routes
 from spacefit.transport.widget import widget_routes
@@ -32,7 +33,7 @@ def policy(ancestor: str = "'none'") -> str:
 
 
 def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> FastAPI:
-    app = FastAPI(title="SpaceFit", version="1.4.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="SpaceFit", version="1.5.0", docs_url=None, redoc_url=None)
     app.state.services = services
     app.state.origin = origin
     app.state.secure = origin.startswith("https://")
@@ -152,6 +153,7 @@ def create_app(services: Services, origin: str, ready: Callable[[], bool]) -> Fa
         return services.searches.layout(scope, identifier)
 
     app.include_router(routes(services))
+    app.include_router(operations_routes(services))
     app.include_router(widget_routes(services))
     app.include_router(visit_routes(services))
     app.include_router(billing_routes(services))

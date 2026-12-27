@@ -11,6 +11,7 @@ from spacefit.domain.model import (
     PlanRevision,
     Value,
 )
+from spacefit.domain.quality import Source
 
 Pixel = Annotated[float, Field(ge=0, le=4096)]
 Ratio = Annotated[float, Field(ge=0, le=1)]
@@ -33,6 +34,7 @@ class Crop(Value):
 
 class ExtractRequest(Value):
     asset_id: Identifier
+    source: Source | None = None
     page: int = Field(ge=0, lt=80)
     crop: Crop = Crop()
 
@@ -114,6 +116,9 @@ class Evidence(Value):
 
 
 class Underlay(Value):
+    withdrawn: bool = False
+    recheck_id: Identifier | None = None
+    recheck_state: str | None = None
     prediction_id: Identifier
     measures: Measurements
     training_allowed: bool

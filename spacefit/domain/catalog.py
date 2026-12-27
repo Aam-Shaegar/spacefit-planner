@@ -219,6 +219,7 @@ class Version(Value):
 
 
 class TypeSummary(Value):
+    stopped: bool = False
     type_id: Identifier
     source: Identifier
     current_id: Identifier

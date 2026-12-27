@@ -8,7 +8,7 @@ from spacefit.repository.catalog import units
 from spacefit.repository.db import Connection, Database, access, audit, json_value, uid
 from spacefit.repository.jobs import enqueue, lock_lease
 from spacefit.repository.meter import hold_comparison, quote
-from spacefit.service.errors import Conflict, Missing
+from spacefit.service.errors import BadInput, Conflict, Missing
 
 
 def snapshot(conn: Connection, org: str, project: str, layout_id: str) -> Snapshot:
@@ -105,6 +105,17 @@ class PgSearchRepository:
                 (scope.org, scope.project, query.furniture_revision),
             ).fetchone():
                 raise Missing("Сначала сохраните набор мебели")
+            if (
+                query.plan_revisions
+                and conn.execute(
+                    "SELECT 1 FROM plan_stops WHERE org=%s AND project=%s AND plan_id=ANY(%s)",
+                    (scope.org, scope.project, list(query.plan_revisions)),
+                ).fetchone()
+            ):
+                raise BadInput(
+                    "planRevisions",
+                    "План отозван. Пройдите повторную проверку в редакторе и сохраните новую версию.",
+                )
             charge = quote(conn, scope, query, lock=True)
             if charge.pending:
                 raise Conflict(charge.pending)
@@ -194,7 +205,12 @@ class PgSearchRepository:
             ).fetchone()
             if not head:
                 raise Missing("Версия не найдена")
-            stale = head["published_id" if units else "current_id"] != layout.plan_revision
+            stale = head["published_id" if units else "current_id"] != layout.plan_revision or bool(
+                conn.execute(
+                    "SELECT 1 FROM plan_stops WHERE org=%s AND project=%s AND plan_id=%s",
+                    (scope.org, owner, layout.plan_revision),
+                ).fetchone()
+            )
             conn.execute(
                 """INSERT INTO layouts(org,project,id,search_id,plan_project,plan_id,furniture_id,
                     unit_ids,body,versions,digest,stale) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)

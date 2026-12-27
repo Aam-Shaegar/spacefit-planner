@@ -38,6 +38,7 @@ class Weights:
     opening_cut: float
     digit_cut: float
     version: str
+    artifact: str | None = None
 
     def save(self, path: Path) -> str:
         arrays = {}
@@ -87,4 +88,5 @@ class Weights:
                 float(limits[1]),
                 float(limits[2]),
                 str(arrays["version"]),
+                expected,
             )

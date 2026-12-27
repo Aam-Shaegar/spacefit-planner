@@ -20,6 +20,7 @@ from spacefit.repository.db import Database
 from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.jobs import PgQueue
 from spacefit.repository.management import PgManagement
+from spacefit.repository.operations import PgOperations
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.projects import PgProjects
 from spacefit.repository.search import PgSearchRepository
@@ -32,6 +33,7 @@ from spacefit.service.visits import Delivery
 class Worker:
     def __init__(self, db: Database, settings: Settings):
         self.queue = PgQueue(db)
+        self.operations = PgOperations(db)
         self.settings = settings
         self.search = search_worker(db)
         self.delivery = Delivery(
@@ -113,13 +115,19 @@ class Worker:
         finally:
             done.set()
             thread.join(6)
+        if job.kind == "extract" and job.payload.get("lane") == "canary":
+            self.operations.protect(job.scope.org)
         return True
 
     def serve(self, kinds: tuple[str, ...], stop: Event) -> None:
         def loop(index: int) -> None:
             next_expiry = 0.0
+            next_protect = 0.0
             while not stop.is_set():
                 try:
+                    if index == 0 and "extract" in kinds and monotonic() >= next_protect:
+                        next_protect = monotonic() + 15
+                        self.operations.protect_pending()
                     if index == 0 and "purge" in kinds and monotonic() >= next_expiry:
                         self.projects.expire()
                         next_expiry = monotonic() + 60

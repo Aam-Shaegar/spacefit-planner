@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlsplit
 
 import httpx
@@ -9,7 +10,14 @@ from spacefit.service.errors import BadInput, Unavailable
 
 
 class HttpExtractor:
-    def __init__(self, address: str, key: str, version: str, development: bool = False):
+    def __init__(
+        self,
+        address: str,
+        key: str,
+        version: str,
+        development: bool = False,
+        artifact: str | None = None,
+    ):
         target = urlsplit(address)
         if (
             not target.hostname
@@ -28,7 +36,12 @@ class HttpExtractor:
             raise ValueError("В рабочей среде модель доступна по HTTPS")
         self.address = address.rstrip("/") + "/ml/v1/extract"
         self.key = key
+        if not (development and artifact is None) and not re.fullmatch(
+            r"[a-f0-9]{64}", artifact or ""
+        ):
+            raise ValueError("Закрепите SHA-256 весов модели")
         self.version = version
+        self.artifact = artifact
 
     def extract(self, scope: Scope, url: str, page: int, *, digest: str, crop: Crop) -> Extraction:
         try:
@@ -51,6 +64,8 @@ class HttpExtractor:
                 raise BadInput("crop", "Проверьте границы и страницу чертежа")
             if response.status_code != 200 or len(response.content) > 2_000_000:
                 raise Unavailable("Распознавание временно недоступно")
+            if self.artifact and response.headers.get("X-Model-Artifact") != self.artifact:
+                raise Unavailable("Не совпала контрольная сумма поставки модели")
             result = Extraction.model_validate_json(response.content)
         except (httpx.HTTPError, ValidationError) as exc:
             raise Unavailable("Не получен корректный ответ модели") from exc

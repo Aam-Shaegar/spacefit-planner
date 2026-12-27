@@ -45,6 +45,11 @@ class PgManagement(PgStock):
             old = row["published_id"]
             if row["current_id"] != publication.revision:
                 raise Conflict(row["current_id"])
+            if conn.execute(
+                "SELECT 1 FROM plan_stops WHERE org=%s AND project='catalog' AND plan_id=%s",
+                (scope.org, publication.revision),
+            ).fetchone():
+                raise BadInput("revision", "План снят. Проверьте и сохраните новую версию")
             if old != publication.expected_published or row["published_at"]:
                 raise Conflict(old)
             if row["source"] != publication.source:
@@ -147,6 +152,7 @@ class PgManagement(PgStock):
                 ).fetchall(),
                 types=conn.execute(
                     """SELECT h.type_id,h.current_id,h.published_id,h.source,p.body->>'title' AS title,
+                    EXISTS(SELECT 1 FROM plan_stops q WHERE (q.org,q.project,q.plan_id)=(p.org,p.project,p.id)) AS stopped,
                     (p.body->>'checked')::boolean AS checked,coalesce(u.quantity,0) AS quantity,coalesce(u.available,0) AS available
                     FROM plan_heads h JOIN plan_revisions p ON (h.org,h.project,h.current_id)=(p.org,p.project,p.id)
                     LEFT JOIN (SELECT org,type_id,count(*) AS quantity,count(*) FILTER(WHERE status='available') AS available

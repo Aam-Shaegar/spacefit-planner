@@ -4,6 +4,7 @@ import re
 import socket
 import sys
 import time
+from base64 import b64encode
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import Event, Thread
@@ -29,6 +30,7 @@ from tests.checkout import CheckoutStand
 from tests.partner import CrmStand, hook, mailbox_server
 from tests.partner import serve as partner_service
 from tests.support import isolated
+from tests.vision_lab import drawing, models
 from training.corpus import Template, render
 from training.documents import pdf_bytes
 
@@ -50,7 +52,9 @@ def serve(
     stop = Event()
     worker = Worker(db, settings)
     background = Thread(
-        target=worker.serve, args=(("search", "import", "resync", "crm"), stop), daemon=True
+        target=worker.serve,
+        args=(("search", "import", "resync", "crm", "extract"), stop),
+        daemon=True,
     )
     server = uvicorn.Server(
         uvicorn.Config(application(db, settings), access_log=False, log_level="error")
@@ -69,6 +73,9 @@ def serve(
         account.issue(guest, link, email)
         print(json.dumps({"origin": settings.origin, "link": link}), flush=True)
         for command in sys.stdin:
+            if command.strip() in ("shadow", "canary"):
+                sample, _ = drawing("catalog", command.strip() == "canary")
+                print(b64encode(sample).decode(), flush=True)
             if command.strip() == "paid":
                 identifier = next(iter(checkout.received))
                 response = checkout.event(identifier)
@@ -109,6 +116,13 @@ def serve(
 
 def main() -> None:
     base = os.environ["SPACEFIT_TEST_DSN"]
+    storage = {}
+    if "--models" in sys.argv:
+        storage = {
+            "SPACEFIT_S3_" + key: os.environ["SPACEFIT_S3_" + key]
+            for key in ("ENDPOINT", "ACCESS", "SECRET")
+        }
+        storage["SPACEFIT_S3_BUCKET"] = os.environ["SPACEFIT_BROWSER_BUCKET"]
     for key in list(os.environ):
         if key.startswith("SPACEFIT_"):
             del os.environ[key]
@@ -121,6 +135,7 @@ def main() -> None:
             partner = CrmStand()
             checkout = CheckoutStand()
             with (
+                models(db, storage),
                 partner_service(partner) as address,
                 mailbox_server() as (mail, port),
                 partner_service(checkout) as provider,

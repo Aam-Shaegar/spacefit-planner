@@ -51,7 +51,10 @@ export function Scan({ project, asset, back, manual, edit }: Props) {
   const [prediction, set] = useState<Reading>()
   const [error, fail] = useState("")
   const [busy, wait] = useState("")
-  const request = { assetId: asset.id, page, crop }
+  const [source, assign] = useState(
+    asset.mime === "application/pdf" ? "pdf" : asset.mime === "image/jpeg" ? "photo" : "scan",
+  )
+  const request = { assetId: asset.id, page, crop, source }
   const image = useImage(
     project,
     prediction ? request : { ...request, crop: { ...whole, rotation: crop.rotation } },
@@ -124,6 +127,14 @@ export function Scan({ project, asset, back, manual, edit }: Props) {
         <h3>
           Страница {page + 1} из {asset.pages.length}
         </h3>
+        <label>
+          Тип исходника
+          <select value={source} disabled={!!busy} onChange={(e) => assign(e.target.value)}>
+            {asset.mime === "application/pdf" && <option value="pdf">Чертёж PDF</option>}
+            <option value="scan">Скан</option>
+            <option value="photo">Фотография</option>
+          </select>
+        </label>
         <p>
           Выделите квартиру рамкой на странице. Включите в неё две размерные линии по разным осям. Можно
           указать границы числами.
@@ -156,13 +167,79 @@ export function Scan({ project, asset, back, manual, edit }: Props) {
     </div>
   )
 }
+type RecoveryProps = Pick<Props, "project" | "edit" | "manual"> & { metadata: Underlay }
+export function Recovery({ metadata, project, edit, manual }: RecoveryProps) {
+  const [prediction, set] = useState<Reading>()
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState("")
+  const image = useImage(project, metadata.request)
+  const open = async () => {
+    if (!metadata.recheckId) return
+    wait(true)
+    fail("")
+    try {
+      const id = metadata.recheckId
+      await waitJob(id, project)
+      const result = await api<Extraction>("/extractions/" + id, "GET", undefined, project)
+      set({ result, id })
+    } catch (error) {
+      fail(message(error))
+    } finally {
+      wait(false)
+    }
+  }
+  if (prediction)
+    return (
+      <Calibration
+        reading={prediction}
+        request={metadata.request}
+        project={project}
+        url={image.url}
+        error={image.error}
+        manual={manual}
+        edit={edit}
+        back={() => set(undefined)}
+        backLabel="К повторной проверке"
+      />
+    )
+  return (
+    <section className="form">
+      <h3>Нужно повторно проверить размеры</h3>
+      <p>
+        Прежний результат распознавания отозван. Архивная схема больше не участвует в подборе. Сверьте
+        заново подписи, отрезки и проёмы или введите размеры вручную.
+      </p>
+      {metadata.recheckId && (
+        <button className="primary" onClick={() => void open()} disabled={busy}>
+          {busy ? <Busy text="Ждём повторное распознавание" /> : "Открыть новое распознавание"}
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <button className="secondary" onClick={() => manual(metadata.request)}>
+        Ввести размеры вручную
+      </button>
+    </section>
+  )
+}
+
 type CalibrationProps = Pick<Props, "project" | "edit" | "manual" | "back"> & {
   reading: Reading
+  backLabel?: string
   request: PageRef
   url: string
   error: string
 }
-function Calibration({ reading, project, request, url, error, edit, manual, back }: CalibrationProps) {
+function Calibration({
+  reading,
+  project,
+  request,
+  url,
+  error,
+  edit,
+  manual,
+  back,
+  backLabel,
+}: CalibrationProps) {
   const { result, id } = reading
   const { widthPx: w, heightPx: h } = result
   const [values, set] = useState<Measurements>({
@@ -270,7 +347,7 @@ function Calibration({ reading, project, request, url, error, edit, manual, back
           ))}
         </div>
         <button className="link" onClick={back}>
-          Изменить область
+          {backLabel || "Изменить область"}
         </button>
       </div>
       <div className="form">

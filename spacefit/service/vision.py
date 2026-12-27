@@ -6,6 +6,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from spacefit.domain.model import PlanRevision
+from spacefit.domain.quality import Source
 from spacefit.domain.search import Extraction, Job, Scope
 from spacefit.domain.views import Started
 from spacefit.domain.vision import (
@@ -34,6 +35,7 @@ class VisionStore(Protocol):
         run: Assignment,
         shadow: str | None,
         operation: str,
+        revision: int = 0,
     ) -> str: ...
     def read(self, scope: Scope, identifier: str, internal: bool = False) -> Recognition: ...
     def finish(self, job: Job, digest: str, elapsed: int, summary: dict) -> None: ...
@@ -42,16 +44,27 @@ class VisionStore(Protocol):
 
 
 def select_lane(
-    policy: dict | None, primary: str, candidate: str | None, operation: str
+    policy: dict | None,
+    primary: str,
+    candidate: str | None,
+    operation: str,
+    source: Source = "scan",
+    artifact: str | None = None,
 ) -> tuple[Assignment, str | None]:
     if not primary:
         raise Unavailable("Распознавание отключено. Доступны ручной ввод и каталог.")
     if policy:
         if policy["baseline"] != primary or (
-            policy["phase"] != "primary" and policy["candidate"] != candidate
+            policy["phase"] != "primary"
+            and (policy["candidate"] != candidate or policy.get("artifact") != artifact)
         ):
             raise Unavailable("Проверьте назначение модели")
-        if candidate and policy["phase"] == "canary" and int(operation[:12], 16) % 20 == 0:
+        if (
+            candidate
+            and policy["phase"] == "canary"
+            and source in policy.get("sources", ("pdf", "scan", "photo"))
+            and int(operation[:12], 16) % 20 == 0
+        ):
             return Assignment(version=candidate, lane="canary"), None
     return Assignment(version=primary, lane="primary"), candidate if policy and policy[
         "phase"
@@ -71,6 +84,7 @@ class VisionService:
         writer: RevisionWriter,
         primary: str,
         candidate: str | None,
+        artifact: str | None = None,
     ):
         self.repo = repo
         self.assets = assets
@@ -78,6 +92,7 @@ class VisionService:
         self.writer = writer
         self.primary = primary
         self.candidate = candidate
+        self.artifact = artifact
 
     def start(self, scope: Scope, request: ExtractRequest) -> Started:
         asset = self.assets.lookup(scope, request.asset_id)
@@ -86,8 +101,19 @@ class VisionService:
         digest = sha256(
             f"{scope.org}/{scope.project}/{asset.sha256}/{request.page}/{request.crop.model_dump_json()}".encode()
         ).hexdigest()
-        run, backup = select_lane(self.repo.policy(scope), self.primary, self.candidate, digest)
-        return Started(id=self.repo.start(scope, request, run, backup, digest))
+        source: Source = request.source or ("pdf" if asset.mime == "application/pdf" else "scan")
+        if source == "pdf" and asset.mime != "application/pdf":
+            raise BadInput("source", "Проверьте тип исходника")
+        request = request.model_copy(update={"source": source})
+        current = self.repo.policy(scope)
+        run, backup = select_lane(
+            current, self.primary, self.candidate, digest, source, self.artifact
+        )
+        return Started(
+            id=self.repo.start(
+                scope, request, run, backup, digest, current["revision"] if current else 0
+            )
+        )
 
     def result(self, scope: Scope, identifier: str) -> Extraction:
         record = self.repo.read(scope, identifier)
@@ -110,6 +136,8 @@ class VisionService:
             estimate = estimate.model_copy(update={"calibration": calibration})
             try:
                 draft = proposal(result, estimate, uuid4().hex, asset.mime)
+                if record.request.source:
+                    draft = draft.model_copy(update={"source": record.request.source})
             except ValueError:
                 return estimate.model_copy(
                     update={
@@ -201,6 +229,10 @@ class VisionWorker:
             self.store.put(scope, key, raw, "application/json")
             summary = {
                 "method": result.method,
+                "perspective": result.perspective,
+                "shape": sha256(
+                    result.model_copy(update={"version": "comparison"}).model_dump_json().encode()
+                ).hexdigest(),
                 "openings": len(result.openings),
                 "rooms": len(result.rooms),
                 "warnings": len(result.warnings),

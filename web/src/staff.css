@@ -69,6 +69,7 @@
   max-width: 215px;
 }
 .staff-grow {
+  overflow-wrap: anywhere;
   flex: 1 1 200px;
   gap: 3px;
 }

@@ -16,7 +16,7 @@ import {
   type Workspace,
 } from "./types"
 
-import { Scan } from "./Scan"
+import { Recovery, Scan } from "./Scan"
 import { useImage, type Underlay, type PageRef } from "./Source"
 
 export function DoorFields({ door, update }: { door: Door; update: (d: Door) => void }) {
@@ -384,6 +384,7 @@ export function PlanImport({
 }: ImportProps) {
   const [asset, setAsset] = useState<Asset | null>(null)
   const [editing, setEditing] = useState(!!initial)
+  const [recover, finish] = useState(!!initial && !!metadata?.withdrawn)
   const [reference, setReference] = useState<PageRef>()
   const [evidence, attach] = useState<Underlay | undefined>(initial ? metadata : undefined)
   const [training, allow] = useState(false)
@@ -466,7 +467,23 @@ export function PlanImport({
       onClose={close}
       wide={!!asset || editing}
     >
-      {!asset && !editing ? (
+      {recover && metadata && initial ? (
+        <Recovery
+          project={project}
+          metadata={metadata}
+          manual={(request) => {
+            attach(undefined)
+            change({ ...newRoom(), title: initial.title, typeId: initial.typeId })
+            setReference(request)
+            finish(false)
+          }}
+          edit={(draft, detection) => {
+            change({ ...draft, title: initial.title, typeId: initial.typeId })
+            attach(detection)
+            finish(false)
+          }}
+        />
+      ) : !asset && !editing ? (
         <div className="form">
           <label
             className="drop"

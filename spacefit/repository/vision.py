@@ -6,16 +6,21 @@ from spacefit.repository.db import Connection, Database, access, audit, json_val
 from spacefit.repository.jobs import enqueue, lock_lease
 from spacefit.repository.meter import hold_plan
 from spacefit.repository.staff import staff
-from spacefit.service.errors import Forbidden, Missing
+from spacefit.service.errors import Conflict, Forbidden, Missing
 
 
 def schedule(
-    conn: Connection, scope: Scope, request: ExtractRequest, run: Assignment, operation: str
+    conn: Connection,
+    scope: Scope,
+    request: ExtractRequest,
+    run: Assignment,
+    operation: str,
+    run_id: str | None = None,
 ) -> str:
     identifier = enqueue(conn, scope, "extract", {"lane": run.lane, "version": run.version})
     conn.execute(
-        """INSERT INTO recognitions(org,project,id,asset_id,request,operation,lane,version,original_id)
-      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO recognitions(org,project,id,asset_id,request,operation,lane,version,original_id,run_id)
+      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             scope.org,
             scope.project,
@@ -26,6 +31,7 @@ def schedule(
             run.lane,
             run.version,
             run.original_id,
+            run_id,
         ),
     )
     return identifier
@@ -39,7 +45,8 @@ class PgVision:
         with self.db.transaction() as conn:
             access(conn, scope, True)
             return conn.execute(
-                "SELECT phase,baseline,candidate FROM model_policy WHERE org=%s", (scope.org,)
+                "SELECT phase,baseline,candidate,sources,artifact,revision FROM model_policy WHERE org=%s",
+                (scope.org,),
             ).fetchone()
 
     def start(
@@ -49,9 +56,18 @@ class PgVision:
         run: Assignment,
         shadow: str | None,
         operation: str,
+        revision: int = 0,
     ) -> str:
         with self.db.transaction() as conn:
+            conn.execute("SELECT id FROM organizations WHERE id=%s FOR UPDATE", (scope.org,))
             access(conn, scope, True, lock=True)
+            policy = conn.execute(
+                "SELECT revision,run_id,phase FROM model_policy WHERE org=%s", (scope.org,)
+            ).fetchone()
+            active = policy["revision"] if policy else 0
+            if revision != active:
+                raise Conflict(str(active))
+            trial = policy["run_id"] if policy and policy["phase"] != "primary" else None
             keys = scope.org, scope.project, request.asset_id
             if not conn.execute(
                 "SELECT 1 FROM assets WHERE org=%s AND project=%s AND id=%s", keys
@@ -59,23 +75,32 @@ class PgVision:
                 raise Missing("Не найден файл")
             found = conn.execute(
                 """SELECT r.id FROM recognitions r JOIN jobs j USING(org,project,id)
-               WHERE r.org=%s AND r.project=%s AND r.asset_id=%s AND r.operation=%s AND r.version=%s
-               AND r.lane=%s AND r.withdrawn_at IS NULL AND j.state IN ('pending','running','complete')
+               WHERE r.org=%s AND r.project=%s AND r.asset_id=%s AND r.operation=%s AND
+               ((r.version=%s AND r.lane=%s) OR (%s::text IS NOT NULL AND r.run_id=%s AND r.lane IN ('primary','canary')))
+               AND (r.request->>'source') IS NOT DISTINCT FROM %s::text AND r.withdrawn_at IS NULL AND j.state IN ('pending','running','complete')
                ORDER BY r.created_at DESC LIMIT 1""",
-                (*keys, operation, run.version, run.lane),
+                (*keys, operation, run.version, run.lane, trial, trial, request.source),
             ).fetchone()
-            if found:
-                return str(found["id"])
-            identifier = schedule(conn, scope, request, run, operation)
-            if scope.project == "catalog" and run.lane in ("primary", "canary"):
+            identifier = (
+                str(found["id"]) if found else schedule(conn, scope, request, run, operation, trial)
+            )
+            if not found and scope.project == "catalog" and run.lane in ("primary", "canary"):
                 hold_plan(conn, scope, operation, identifier)
-            if shadow:
+            if (
+                shadow
+                and not conn.execute(
+                    """SELECT 1 FROM recognitions WHERE org=%s AND project=%s AND original_id=%s AND lane='shadow'
+                AND run_id IS NOT DISTINCT FROM %s::text AND withdrawn_at IS NULL""",
+                    (scope.org, scope.project, identifier, trial),
+                ).fetchone()
+            ):
                 schedule(
                     conn,
                     scope,
                     request,
                     Assignment(lane="shadow", version=shadow, original_id=identifier),
                     operation,
+                    trial,
                 )
             audit(conn, scope, "recognition.request", identifier)
             return identifier
@@ -118,14 +143,19 @@ class PgVision:
         with self.db.transaction() as conn:
             access(conn, scope)
             row = conn.execute(
-                """SELECT r.request,r.summary,r.id,c.controls,c.training_allowed FROM recognitions r JOIN plan_checks c
+                """SELECT r.request,r.summary,r.id,c.controls,c.training_allowed,r.withdrawn_at,f.id AS recheck,j.state FROM recognitions r JOIN plan_checks c
               ON (r.org,r.project,r.id)=(c.org,c.project,c.recognition_id)
+              LEFT JOIN recognitions f ON (f.org,f.project,f.original_id)=(r.org,r.project,r.id) AND f.lane='recheck'
+              LEFT JOIN jobs j ON (j.org,j.project,j.id)=(f.org,f.project,f.id)
               WHERE c.org=%s AND c.project=%s AND c.plan_id=%s""",
                 (scope.org, scope.project, plan_id),
             ).fetchone()
             if not row:
                 raise Missing("Не найден исходник")
             return Underlay(
+                withdrawn=row["withdrawn_at"] is not None,
+                recheck_id=row["recheck"],
+                recheck_state=row["state"],
                 prediction_id=row["id"],
                 measures=row["controls"],
                 training_allowed=row["training_allowed"],

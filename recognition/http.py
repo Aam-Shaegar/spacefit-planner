@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import cv2 as cv
 import httpx
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import Field, SecretStr
@@ -95,7 +95,7 @@ def make_app(weights: Weights, base: str, key: str, development: bool = False) -
         and parts.hostname in {"127.0.0.1", "localhost", "storage"}
     ):
         raise ValueError("Требуется защищённое хранилище")
-    service = FastAPI(title="SpaceFit Recognition", version="1.0", docs_url=None, redoc_url=None)
+    service = FastAPI(title="SpaceFit Recognition", version="1.1", docs_url=None, redoc_url=None)
     slots = BoundedSemaphore(2)
 
     @service.exception_handler(RequestValidationError)
@@ -104,16 +104,20 @@ def make_app(weights: Weights, base: str, key: str, development: bool = False) -
 
     @service.get("/health/ready")
     def ready() -> dict:
-        return {"ready": True, "version": weights.version}
+        return {"ready": True, "version": weights.version, "artifact": weights.artifact}
 
     @service.post("/ml/v1/extract")
-    def extract(body: RequestFile, authorization: Annotated[str, Header()] = "") -> Extraction:
+    def extract(
+        body: RequestFile, response: Response, authorization: Annotated[str, Header()] = ""
+    ) -> Extraction:
         if not hmac.compare_digest(authorization.encode(), f"Bearer {key}".encode()):
             raise HTTPException(401, "Отказано в доступе")
         if not slots.acquire(blocking=False):
             raise HTTPException(429, "Все обработчики заняты")
         try:
             data = download(body, base)
+            if weights.artifact:
+                response.headers["X-Model-Artifact"] = weights.artifact
             return decode(data, body.page, body.crop, weights)
         except (BadInput, ValueError, cv.error) as error:
             raise HTTPException(422, "Проверьте страницу и выделенную область") from error

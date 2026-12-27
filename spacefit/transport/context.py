@@ -11,6 +11,7 @@ from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import BadInput, Forbidden, Unauthenticated
 from spacefit.service.identity import IdentityService, authorize, privileged
+from spacefit.service.operations import Operations
 from spacefit.service.projects import ProjectService
 from spacefit.service.search import SearchService
 from spacefit.service.vision import VisionService
@@ -31,6 +32,7 @@ class Services:
     widgets: Widgets
     leads: LeadService
     payments: Payments
+    operations: Operations
 
 
 def session(request: Request) -> SessionInfo:

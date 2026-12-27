@@ -10,6 +10,7 @@ import type { Board, Change, TypeInfo } from "./catalogTypes"
 import { date, type Plan, type Session } from "./types"
 import { Pilot } from "./Pilot"
 import { Monthly } from "./Billing"
+import { Models } from "./Models"
 import { SalesList } from "./Visits"
 import { Provisioning } from "./Provisioning"
 import { CatalogueImport, Inventory } from "./Inventory"
@@ -17,6 +18,7 @@ import { CatalogueImport, Inventory } from "./Inventory"
 type Tab =
   | "Виджет"
   | "Расходы"
+  | "Модели"
   | "Продажи"
   | "Планировки"
   | "Квартиры"
@@ -31,6 +33,7 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
   const [tab, go] = useState<Tab>("Планировки")
   const [editing, edit] = useState<View>()
   const [publishing, publish] = useState<View>()
+  const [stop, chooseStop] = useState<TypeInfo>()
   const [filter, search] = useState("")
   const reload = async () => {
     const report = await api<Board>("/admin")
@@ -65,7 +68,7 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
       }
     })
   const tabs: Tab[] = ["Планировки", "Квартиры", "Импорт", "Ошибки", "Журнал"]
-  if (user.role === "admin") tabs.push("Продажи", "Виджет", "Расходы", "Настройки")
+  if (user.role === "admin") tabs.push("Продажи", "Виджет", "Расходы", "Модели", "Настройки")
   const list = data?.types.filter((t) =>
     [t.typeId, t.title, t.source].join(" ").toLowerCase().includes(filter.trim().toLowerCase()),
   )
@@ -142,11 +145,13 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
                       </div>
                       <div className="staff-hint">
                         <b>
-                          {type.currentId === type.publishedId
-                            ? "В каталоге"
-                            : type.checked
-                              ? "На проверке"
-                              : "Черновик"}
+                          {type.stopped
+                            ? "Снят с публикации"
+                            : type.currentId === type.publishedId
+                              ? "В каталоге"
+                              : type.checked
+                                ? "На проверке"
+                                : "Черновик"}
                         </b>
                         <span>{type.currentId.slice(0, 12)}</span>
                       </div>
@@ -159,7 +164,12 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
                           Заменить
                         </button>
                       )}
-                      {type.currentId !== type.publishedId && type.checked && (
+                      {type.publishedId && user.role === "admin" && (
+                        <button className="link" onClick={() => chooseStop(type)}>
+                          Снять с публикации
+                        </button>
+                      )}
+                      {!type.stopped && type.currentId !== type.publishedId && type.checked && (
                         <button className="primary" onClick={() => open(type, true)}>
                           Проверить <ChevronRight size={16} />
                         </button>
@@ -252,6 +262,7 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
                 />
               )}
               {tab === "Расходы" && <Monthly run={run} />}
+              {tab === "Модели" && <Models run={run} reload={reload} />}
               {tab === "Настройки" && data.organization && (
                 <Provisioning
                   profile={data.organization}
@@ -264,6 +275,41 @@ export function Catalog({ user, run, busy, feedback, update, close }: PanelProps
           )}
         </div>
       </Modal>
+      {stop?.publishedId && data && (
+        <Modal title="Снять план с публикации?" onClose={() => chooseStop(undefined)}>
+          <div className="form">
+            <strong>
+              {stop.title} · {stop.typeId} · {stop.publishedId}
+            </strong>
+            <p>
+              Квартиры этого типа исчезнут из поиска. Сохранённые варианты станут архивными. Чтобы
+              вернуть тип в выдачу, проверьте и опубликуйте новую версию.
+            </p>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => {
+                chooseStop(undefined)
+                apply(async () => {
+                  const result = await api<{ recalculations: number }>(
+                    "/admin/publications/stop",
+                    "POST",
+                    { planId: stop.publishedId, expectedCatalog: data.revision },
+                  )
+                  return (
+                    "План снят с публикации. Поставлено пересчётов в очередь · " + result.recalculations
+                  )
+                })
+              }}
+            >
+              Снять и пересчитать
+            </button>
+            <button className="secondary" onClick={() => chooseStop(undefined)}>
+              Отмена
+            </button>
+          </div>
+        </Modal>
+      )}
       {editing && data && (
         <PlanImport
           workspace={{

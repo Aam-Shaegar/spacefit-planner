@@ -14,6 +14,7 @@ export type Org = {
   channels: { crm: string | null; payment: string | null }
 }
 export type TypeInfo = {
+  stopped: boolean
   typeId: string
   source: string
   currentId: string

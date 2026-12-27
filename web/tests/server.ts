@@ -3,8 +3,8 @@ import { createInterface } from "node:readline"
 import { once } from "node:events"
 import type { Page } from "@playwright/test"
 
-export async function server() {
-  const child = spawn("python", ["-m", "tests.browser_server"], {
+export async function server(withModels = false) {
+  const child = spawn("python", ["-m", "tests.browser_server", ...(withModels ? ["--models"] : [])], {
     cwd: "..",
     stdio: ["pipe", "pipe", "inherit"],
   })
@@ -20,6 +20,10 @@ export async function server() {
     async arrange(scenario: "plan" | "paid") {
       child.stdin.write(scenario + "\n")
       if ((await read()) !== scenario) throw Error("Сценарий стенда не подтвердился")
+    },
+    async drawing(lane: "shadow" | "canary") {
+      child.stdin.write(lane + "\n")
+      return Buffer.from(await read(), "base64")
     },
     async contact() {
       child.stdin.write("contact\n")

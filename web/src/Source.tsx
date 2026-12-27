@@ -21,6 +21,9 @@ export type Measurements = {
   area: number | null
 }
 export type Underlay = {
+  withdrawn?: boolean
+  recheckId?: string | null
+  recheckState?: string | null
   request: PageRef
   widthPx: number
   heightPx: number

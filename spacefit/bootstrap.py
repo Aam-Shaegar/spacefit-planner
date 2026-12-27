@@ -17,6 +17,7 @@ from spacefit.adapters.s3 import S3Store
 from spacefit.config import Settings
 from spacefit.domain.catalog import Feed
 from spacefit.domain.model import Identifier
+from spacefit.domain.operations import Runtime
 from spacefit.geometry.solver import CpSatSolver
 from spacefit.geometry.validator import PolygonValidator
 from spacefit.repository.accounts import PgAccounts
@@ -29,6 +30,7 @@ from spacefit.repository.drawings import PgDrawings
 from spacefit.repository.identity import PgIdentity
 from spacefit.repository.leads import PgLeads
 from spacefit.repository.management import PgManagement
+from spacefit.repository.operations import PgOperations
 from spacefit.repository.plans import PgPlanRepository
 from spacefit.repository.search import PgSearchRepository
 from spacefit.repository.vision import PgVision
@@ -40,6 +42,7 @@ from spacefit.service.catalog import CatalogSync
 from spacefit.service.drawings import DrawingImport
 from spacefit.service.errors import Forbidden
 from spacefit.service.identity import IdentityService
+from spacefit.service.operations import Operations
 from spacefit.service.partners import Profiles
 from spacefit.service.placement import PlacementService
 from spacefit.service.projects import ProjectService
@@ -96,7 +99,16 @@ def application(db: Database, settings: Settings) -> FastAPI:
     env = os.environ
     mail = mail_service(settings)
     factor = TotpVerifier(json.loads(env.get("SPACEFIT_TOTP_KEYS", "{}")))
+    runtime = Runtime(
+        baseline=env.get("SPACEFIT_ML_VERSION") if env.get("SPACEFIT_ML_URL") else None,
+        candidate=env.get("SPACEFIT_ML_CANDIDATE_VERSION")
+        if env.get("SPACEFIT_ML_CANDIDATE_URL")
+        else None,
+        artifact=env.get("SPACEFIT_ML_CANDIDATE_SHA256"),
+        development=settings.environment == "development",
+    )
     services = Services(
+        operations=Operations(PgOperations(db), runtime),
         payments=Payments(
             PgBilling(db),
             Profiles(
@@ -121,10 +133,9 @@ def application(db: Database, settings: Settings) -> FastAPI:
             PgAssets(db),
             store,
             PgPlanRepository(db),
-            env.get("SPACEFIT_ML_VERSION", "") if env.get("SPACEFIT_ML_URL") else "",
-            env.get("SPACEFIT_ML_CANDIDATE_VERSION")
-            if env.get("SPACEFIT_ML_CANDIDATE_URL")
-            else None,
+            runtime.baseline or "",
+            runtime.candidate,
+            runtime.artifact,
         ),
         accounts=AccountService(PgAccounts(db), mail, factor, settings.origin),
         projects=ProjectService(
@@ -178,6 +189,7 @@ def vision_worker(db: Database, settings: Settings, store: S3Store) -> VisionWor
                     os.environ["SPACEFIT_ML_KEY"],
                     os.environ[prefix + "_VERSION"],
                     settings.environment == "development",
+                    os.getenv(prefix + "_SHA256"),
                 )
             )
     return VisionWorker(PgVision(db), PgAssets(db), store, tuple(clients))
