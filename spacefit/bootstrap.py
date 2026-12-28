@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
@@ -201,12 +201,14 @@ def application(db: Database, settings: Settings) -> FastAPI:
             return FileResponse(directory / "index.html", headers={"Cache-Control": "no-cache"})
 
         @app.get("/embed/{org}/{complex_id}", include_in_schema=False)
-        def widget(org: Identifier, complex_id: Identifier, parent: str) -> FileResponse:
+        def widget(org: Identifier, complex_id: Identifier, parent: str) -> HTMLResponse:
             if parent == settings.origin:
                 raise Forbidden("Выберите отдельный сайт партнёра")
-            services.widgets.check(org, complex_id, parent)
-            return FileResponse(
-                directory / "index.html",
+            mode = services.widgets.pilot_mode(org, complex_id, parent)
+            marker = f'<meta name="spacefit-pilot" content="{mode}">'
+            page = (directory / "index.html").read_text(encoding="utf-8")
+            return HTMLResponse(
+                page.replace("</head>", marker + "</head>", 1),
                 headers={"Cache-Control": "no-store", "Content-Security-Policy": policy(parent)},
             )
 

@@ -9,6 +9,7 @@ from spacefit.domain.views import SessionInfo
 from spacefit.domain.widget import (
     Campaign,
     Choice,
+    PilotMode,
     TrialBoard,
     TrialConfig,
     TrialCost,
@@ -19,7 +20,7 @@ from spacefit.service.errors import BadInput, Forbidden
 
 
 class WidgetStore(Protocol):
-    def allowed(self, org: str, complex_id: str, parent: str) -> bool: ...
+    def pilot_mode(self, org: str, complex_id: str, parent: str) -> PilotMode: ...
     def open(self, request: WidgetRequest, token: str, visitor: str | None) -> SessionInfo: ...
     def listings(self, scope: Scope, complex_id: str) -> tuple[Unit, ...]: ...
     def choose(self, scope: Scope, choice: Choice, info: SessionInfo) -> None: ...
@@ -34,16 +35,14 @@ class Widgets:
     def __init__(self, repo: WidgetStore):
         self.repo = repo
 
-    def check(self, org: str, complex_id: str, parent: str) -> None:
+    def pilot_mode(self, org: str, complex_id: str, parent: str) -> PilotMode:
         try:
             origin = valid_origin(parent)
         except ValueError as error:
             raise Forbidden("Требуется точный адрес разрешённого сайта") from error
-        if not self.repo.allowed(org, complex_id, origin):
-            raise Forbidden("Встраивание для этого сайта отключено")
+        return self.repo.pilot_mode(org, complex_id, origin)
 
     def connect(self, request: WidgetRequest) -> WidgetSession:
-        self.check(request.org, request.complex_id, request.parent)
         token = token_urlsafe(32)
         visitor = (
             sha256(f"{request.org}/{request.complex_id}/{request.visitor}".encode()).hexdigest()

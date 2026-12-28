@@ -403,10 +403,10 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
                   </>
                 )}
                 {tab === "Продажи" && <SalesList run={run} busy={busy} />}
-                {tab === "Виджет" && data.organization && (
+                {tab === "Виджет" && setup && (
                   <Pilot
                     org={user.org}
-                    domains={data.organization.domains}
+                    setup={setup}
                     run={run}
                     revision={data.revision}
                     reload={reload}

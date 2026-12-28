@@ -5,6 +5,7 @@ from spacefit.domain.views import SessionInfo
 from spacefit.domain.widget import (
     Campaign,
     Choice,
+    PilotMode,
     TrialBoard,
     TrialConfig,
     TrialCost,
@@ -97,9 +98,24 @@ def check_choice(conn: Connection, scope: Scope, choice: Choice, info: SessionIn
 
 
 class PgWidgets(PgPilot):
-    def allowed(self, org: str, complex_id: str, parent: str) -> bool:
+    def pilot_mode(self, org: str, complex_id: str, parent: str) -> PilotMode:
         with self.db.transaction() as conn:
-            return allowed(conn, org, complex_id, parent)
+            if not allowed(conn, org, complex_id, parent):
+                raise Forbidden("Встраивание для этого сайта отключено")
+            trial = conn.execute(
+                """SELECT t.stopped_at, t.target_per_arm, count(p.id) AS assigned,
+                max(p.assigned_at) + t.window_days * interval '24 hours' > now() AS observing
+                FROM trials t LEFT JOIN participants p ON (p.org,p.trial)=(t.org,t.id)
+                WHERE t.org=%s AND t.complex_id=%s AND
+                (t.stopped_at IS NULL OR t.stopped_at + t.window_days * interval '24 hours' > now())
+                GROUP BY t.org,t.id ORDER BY t.stopped_at DESC NULLS FIRST, t.started_at DESC LIMIT 1""",
+                (org, complex_id),
+            ).fetchone()
+            if not trial:
+                return "off"
+            if trial["stopped_at"] is None:
+                return "enroll" if trial["assigned"] < 2 * trial["target_per_arm"] else "resume"
+            return "resume" if trial["observing"] else "off"
 
     def open(self, request: WidgetRequest, token: str, visitor: str | None) -> SessionInfo:
         with self.db.transaction() as conn:

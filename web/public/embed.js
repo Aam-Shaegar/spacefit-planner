@@ -15,7 +15,8 @@
   const url = new URL("/embed/" + org + "/" + complex, endpoint)
   url.searchParams.set("parent", location.origin)
   frame.src = url.href
-  const visitor = () => {
+  const visitor = (mode) => {
+    if (script.dataset.pilot === "off" || (mode !== "enroll" && mode !== "resume")) return null
     const key = "spacefit-visitor-" + org + "-" + complex
     try {
       const previous = localStorage.getItem(key)
@@ -24,6 +25,7 @@
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(previous)
       )
         return previous
+      if (mode === "resume") return null
       const next = crypto.randomUUID()
       localStorage.setItem(key, next)
       return next
@@ -37,7 +39,7 @@
     const { type, unitId } = event.data
     if (type === "spacefit:hello") {
       frame.contentWindow.postMessage(
-        { type: "spacefit:init", version: 1, visitor: visitor() },
+        { type: "spacefit:init", version: 1, visitor: visitor(event.data.pilot) },
         endpoint,
       )
       return

@@ -32,7 +32,8 @@ async function connect() {
       resolve(event.data.visitor)
     }
     window.addEventListener("message", receive)
-    window.parent.postMessage({ type: "spacefit:hello", version: 1 }, target)
+    const pilot = document.querySelector<HTMLMetaElement>('meta[name="spacefit-pilot"]')?.content
+    window.parent.postMessage({ type: "spacefit:hello", version: 1, pilot }, target)
   })
   return exchange(
     "/api/v1/widget",

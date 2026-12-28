@@ -1,10 +1,10 @@
-# Запись, продажи и пилот · HTTP v1.9
+# Запись, продажи и пилот · HTTP v1.14
 
 Пути приведены от /api/v1. Право на изменение проекта требуется для действий покупателя. В виджете действует отдельный заголовок [доступа](../integrations/widget.md). Даты со смещением ISO 8601. Параметры запросов в camelCase, единицы измерения в таблице.
 
 | Метод и путь | Тело или параметры | Успех |
 |---|---|---|
-| GET /leads/status | Текущая сессия | enabled для канала и emailReady для отправки кода |
+| GET /leads/status | Текущая сессия | enabled для канала, emailReady для отправки кода и internal для записи в кабинете |
 | POST /leads/slots | unitId и layoutId как в /choices | 200, times со свободными датами в UTC, timeZone, internal и version |
 | POST /sales/query | Администратор или менеджер. Необязательные query, stage, offset и limit | 200, rows и total с учётом статуса, счётчики waiting, confirmed, completed и failed для текста запроса |
 | POST /choices | unitId, layoutId из результата, у контроля только unitId | 204 после проверки текущего остатка и схемы |
@@ -58,4 +58,4 @@ POST /sales/query принимает дополнительные фильтры
 
 ## Отчёт администратора
 
-GET /admin/trials возвращает комплексы и список запусков. POST с complexId и confirmed=true фиксирует параметры и возвращает 201 с id. Нужны разрешённый сайт, профиль CRM и почта. Два одновременных набора в одном комплексе запрещены. POST /admin/trials/{id}/stop закрывает набор, сохраняя наблюдение. PUT /admin/trials/{id}/costs принимает expense и benchmark в копейках, оба неотрицательные. GET /admin/trials/{id}/analysis возвращает standard и widget с observed, attended, cancelled, complaints, minutes. До полного объёма наблюдений difference равна null. [Методика измерения](../operations/pilot.md) задаёт правила чтения результата.
+GET /admin/trials возвращает комплексы и список запусков. POST с complexId и confirmed=true фиксирует параметры и возвращает 201 с id. Для запуска набора нужны разрешённый сайт, профиль CRM и почта. Внутренний приём заявок обходится без пилота. Два одновременных набора в одном комплексе запрещены. POST /admin/trials/{id}/stop закрывает набор, сохраняя наблюдение. PUT /admin/trials/{id}/costs принимает expense и benchmark в копейках, оба неотрицательные. GET /admin/trials/{id}/analysis возвращает standard и widget с observed, attended, cancelled, complaints, minutes. До полного объёма наблюдений difference равна null. [Методика измерения](../operations/pilot.md) задаёт правила чтения результата.

@@ -7,6 +7,8 @@ from spacefit.domain.catalog import valid_origin
 from spacefit.domain.model import Identifier, Value
 from spacefit.domain.views import SessionInfo
 
+PilotMode = Literal["off", "enroll", "resume"]
+
 
 class WidgetRequest(Value):
     org: Identifier

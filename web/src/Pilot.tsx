@@ -3,6 +3,7 @@ import { Clipboard, RefreshCw } from "lucide-react"
 import { api } from "./api"
 import { date, price } from "./types"
 import type { StaffAction } from "./Staff"
+import type { Setup } from "./catalogTypes"
 
 type Complex = { id: string; name: string; units: number; city: string; active: boolean }
 type Trial = {
@@ -40,7 +41,7 @@ type Analysis = {
 }
 type Props = {
   org: string
-  domains: string[]
+  setup: Setup
   run: StaffAction
   revision: string
   reload: () => Promise<void>
@@ -49,10 +50,14 @@ const root = "/admin/trials"
 const amount = (n: number | null) => (n === null ? "" : (n / 100).toFixed(2))
 const percent = (n: number) => (100 * n).toLocaleString("ru-RU", { maximumFractionDigits: 2 })
 
-export function Pilot({ org, domains, run, revision, reload }: Props) {
+export function Pilot({ org, setup, run, revision, reload }: Props) {
+  const { domains, channels } = setup.profile.organization
+  const canMeasure = setup.email && !!channels.crm && setup.crm.includes(channels.crm)
+  const internal = setup.profile.experience.booking.internal && setup.inboxReady
   const [board, set] = useState<Board>()
   const [selection, select] = useState("")
   const [confirmed, confirm] = useState(false)
+  const [excluded, exclude] = useState(false)
   const [trial, choose] = useState("")
   const [report, show] = useState<Analysis>()
   const complexes = board?.complexes ?? []
@@ -66,7 +71,9 @@ export function Pilot({ org, domains, run, revision, reload }: Props) {
     org +
     '" data-complex="' +
     complex?.id +
-    '"></script>'
+    '"' +
+    (excluded ? ' data-pilot="off"' : "") +
+    "></script>"
   const refresh = async (complexId?: string, trialId?: string) => {
     const result = await api<Board>(root)
     const target = complexId || result.complexes[0]?.id
@@ -144,9 +151,16 @@ export function Pilot({ org, domains, run, revision, reload }: Props) {
         <div className="staff-box">
           <h3>Установка виджета</h3>
           <p>
-            Вставьте код в нужное место на отдельном сайте застройщика. Согласуйте использование
-            локального хранилища для закрепления варианта за браузером.
+            Вставьте код на сайт компании. Подбор работает без пилота. Для участия в пилоте согласуйте
+            использование локального хранилища с владельцем сайта.
           </p>
+          <label className="check">
+            <input type="checkbox" checked={excluded} onChange={(e) => exclude(e.target.checked)} />
+            Исключить этот сайт из пилота
+          </label>
+          {excluded && (
+            <p>Вставьте изменённый код на сайт. Этот вариант не использует идентификатор участника.</p>
+          )}
           <textarea
             readOnly
             aria-label="Код виджета"
@@ -186,6 +200,16 @@ export function Pilot({ org, domains, run, revision, reload }: Props) {
               Идёт пилот. После заполнения обеих групп новые посетители увидят виджет без включения в
               выборку.
             </p>
+          ) : !canMeasure ? (
+            <>
+              <p>
+                {internal && "Покупатели могут записаться в отдел продаж без CRM. "}Для измерения явки
+                подключите CRM и почту в настройках компании.
+              </p>
+              <button className="primary" disabled>
+                Начать набор
+              </button>
+            </>
           ) : (
             <>
               <label className="check">

@@ -95,6 +95,53 @@ def test_embed_cookie_csp_scope_and_revocation(request, monkeypatch, tmp_path):
 
 
 @pytest.mark.integration
+def test_widget_storage_follows_its_complex_and_observation_window(request, monkeypatch, tmp_path):
+    (tmp_path / "index.html").write_text("<html><head></head><body></body></html>")
+    monkeypatch.setenv("SPACEFIT_WEB", str(tmp_path))
+    staff, db, _, _, _ = request.getfixturevalue("crm")
+    configure(staff)
+
+    def verify(mode, complex_id="birch"):
+        page = staff.get("/embed/north/" + complex_id, params={"parent": PARENT}).raise_for_status()
+        assert page.headers["cache-control"] == "no-store"
+        assert page.text.count('<meta name="spacefit-pilot" content="' + mode + '">') == 1
+
+    def begin():
+        return (
+            staff.post(ADMIN + "/trials", json={"complexId": "birch", "confirmed": True})
+            .raise_for_status()
+            .json()["id"]
+        )
+
+    def end(trial):
+        staff.post(ADMIN + "/trials/" + trial + "/stop").raise_for_status()
+
+    verify("off")
+    assert "spacefit-pilot" not in staff.get("/").text
+    trial = begin()
+    verify("enroll")
+    verify("off", "river")
+    end(trial)
+    verify("off")
+    trial = begin()
+    for _ in range(2):
+        staff.post(WIDGET, json=entry()).raise_for_status()
+    with db.transaction() as conn:
+        conn.execute("UPDATE trials SET target_per_arm=1 WHERE org='north' AND id=%s", (trial,))
+    verify("resume")
+    end(trial)
+    verify("resume")
+    with db.transaction() as conn:
+        conn.execute(
+            "UPDATE participants SET assigned_at=now()-interval '31 days' WHERE org='north' AND trial=%s",
+            (trial,),
+        )
+    verify("off")
+    begin()
+    verify("enroll")
+
+
+@pytest.mark.integration
 def test_trial_sticks_and_control_does_not_run_geometry(crm):
     staff, db, settings, _, _ = crm
     configure(staff)
