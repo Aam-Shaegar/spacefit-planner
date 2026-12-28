@@ -481,10 +481,17 @@ function App() {
   }
   useEffect(() => {
     void bootstrap().catch(showError)
+    const followLink = () => {
+      if (embedded) return
+      const next = new URLSearchParams(location.hash.slice(1))
+      if (next.get("login") || next.has("payment") || next.get("share") !== shareToken) location.reload()
+    }
+    window.addEventListener("hashchange", followLink)
     const sync = () => setOffline(!writable())
     window.addEventListener("online", sync)
     window.addEventListener("offline", sync)
     return () => {
+      window.removeEventListener("hashchange", followLink)
       window.removeEventListener("online", sync)
       window.removeEventListener("offline", sync)
       controller.current?.abort()

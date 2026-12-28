@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 from pydantic import EmailStr, TypeAdapter, ValidationError
 
+from scripts import startup
 from scripts.company_stack import ROOT, Stack, build, resolve, revision
 from scripts.install_config import (
     Mode,
@@ -96,6 +97,10 @@ def activate(stack: Stack) -> None:
 
 
 def deploy(stack: Stack, *, force: bool = False) -> dict:
+    record = stack.root / "running.json"
+    old = json.loads(private_bytes(record)) if record.exists() else None
+    if old and old["version"] == stack.version and not force:
+        verify_images(old)
     print("Проверяются образы", stack.version, flush=True)
     tags = build(stack.version, stack.local, force=force)
     stack.compose("config", "--quiet")
@@ -113,8 +118,6 @@ def deploy(stack: Stack, *, force: bool = False) -> dict:
             compatible(routes, state)
             stack.commission("models")
     print("Запускаются сайт и обработчики", flush=True)
-    record = stack.root / "running.json"
-    old = json.loads(private_bytes(record)) if record.exists() else None
     try:
         activate(stack)
         results = verify(stack)
@@ -187,6 +190,61 @@ def private_screen() -> None:
         raise ValueError("Показывать коды можно только в интерактивном терминале")
 
 
+def demo_invite(stack: Stack, info: dict[str, Any]) -> dict[str, str] | None:
+    if not stack.local:
+        raise ValueError("Для рабочего входа откройте ссылку из своей почты")
+    if info["activated"]:
+        return None
+    path = stack.root / "first.json"
+    if (
+        not info["pending"]
+        or not path.exists()
+        or json.loads(private_bytes(path))["expires"] <= time.time()
+    ):
+        invitation(stack)
+    return credentials(stack)
+
+
+def open_demo(stack: Stack, info: dict[str, Any]) -> None:
+    private_screen()
+    entry = demo_invite(stack, info)
+    if entry:
+        print("Укажите в профиле", entry["email"])
+        print("Код подключения", entry["code"])
+        print("В окне «Мой профиль» введите код приглашения и нажмите «Подключить приложение».")
+    url = demo_sign_in(stack)
+    if not webbrowser.open(url):
+        print(url)
+
+
+def start_demo(home: Path, args: argparse.Namespace) -> None:
+    if not args.no_open and not sys.stdout.isatty():
+        raise ValueError("Для автоматического запуска без входа добавьте --no-open.")
+    print(startup.engine(), flush=True)
+    profile = startup.demo_profile(
+        home, args.org, name=args.name, port=args.port, subnet=args.subnet
+    )
+    root = home / profile.org
+    stack = Stack(profile, root, revision())
+    record = root / "running.json"
+    if (root / "switch.json").exists():
+        raise ValueError("Проверьте незавершённое переключение. Выполните up.")
+    live = False
+    if record.exists():
+        saved = json.loads(private_bytes(record))
+        if stack.version == saved["version"]:
+            verify_images(saved)
+            services = stack.compose("ps", "--services", "--status", "running", capture=True)
+            live = {"api", "worker", "db", "storage"} <= set(services.splitlines())
+    state = verify(stack) if live else deploy(stack)
+    print("Адрес компании", profile.origin)
+    print("Локальная демонстрация готова. Используйте только вымышленные контакты и планы.")
+    if args.no_open:
+        print("Для входа выполните python -m scripts.company enter", profile.org)
+    else:
+        open_demo(stack, state)
+
+
 def main() -> None:
     cli = argparse.ArgumentParser(description="Отдельная установка SpaceFit для одной компании")
     cli.add_argument(
@@ -195,6 +253,18 @@ def main() -> None:
         default=Path(os.environ.get("SPACEFIT_HOME", ROOT / ".local" / "companies")),
     )
     commands = cli.add_subparsers(dest="action", required=True)
+    doctor = commands.add_parser(
+        "doctor", help="Проверить локальный Docker и свободный порт до установки"
+    )
+    doctor.add_argument("--port", type=int)
+    demo = commands.add_parser("demo", help="Создать или повторно открыть демонстрацию компании")
+    demo.add_argument("org", nargs="?", default="showroom")
+    demo.add_argument("--name", help="Начальное название новой компании")
+    demo.add_argument(
+        "--port", type=int, help="Локальный порт, по умолчанию первый свободный от 53880 до 53979"
+    )
+    demo.add_argument("--subnet", help="Свободная подсеть контейнеров IPv4 от /24 до /28")
+    demo.add_argument("--no-open", action="store_true", help="Запуск без браузера и показа кода")
     init = commands.add_parser("init", help="Создать изолированный профиль без запуска")
     init.add_argument("org")
     init.add_argument("--name", required=True)
@@ -279,7 +349,15 @@ def main() -> None:
             parser.add_argument("--confirm", required=True)
     args = cli.parse_args()
     home = args.home.expanduser().absolute()
+    if args.action == "doctor":
+        print(startup.engine())
+        print("Свободный порт для новой установки", startup.port_for(home, args.port))
+        print("Сборка", revision())
+        return
     with locked(home):
+        if args.action == "demo":
+            start_demo(home, args)
+            return
         if args.action == "init":
             file = args.production or args.staging
             customer = (
@@ -403,22 +481,15 @@ def main() -> None:
             return
         else:
             private_screen()
-            info = access(stack)
-            if (
-                args.action == "enter"
-                and stack.local
-                and not info["activated"]
-                and not info["pending"]
-            ):
-                invitation(stack)
-            if args.action == "code" or not info["activated"]:
+            if args.action == "enter":
+                if not stack.local:
+                    raise ValueError("Для рабочего входа откройте ссылку из своей почты")
+                open_demo(stack, access(stack))
+            else:
+                access(stack)
                 entry = credentials(stack)
                 print("Укажите в профиле", entry["email"])
                 print("Код подключения", entry["code"])
-            if args.action == "enter":
-                url = demo_sign_in(stack)
-                if not webbrowser.open(url):
-                    print(url)
             return
         print(json.dumps(report, ensure_ascii=False))
         print("Адрес компании", stack.app.origin)

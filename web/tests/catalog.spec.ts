@@ -60,6 +60,7 @@ test("SF-07. Кабинет, импорт, смена публикации и а
     await guest.getByRole("button", { name: "Новый расчёт" }).click()
     await expect(guest.getByRole("heading", { name: "Проход свободен" })).toBeVisible()
     await guest.goto(link)
+    await expect(guest.getByText("Архивная версия")).toBeVisible()
     await guest.reload()
     await expect(guest.getByText("Архивная версия")).toBeVisible()
     expect(errors).toEqual([])

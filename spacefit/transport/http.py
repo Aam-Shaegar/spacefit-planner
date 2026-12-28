@@ -175,7 +175,15 @@ def create_app(
         services.accounts.throttle(
             "guest/" + (request.client.host if request.client else "unknown"), 120
         )
-        token, info = services.identity.open(request.cookies.get(cookie), organization)
+        current = request.cookies.get(cookie)
+        legacy = (
+            request.cookies.get("sf_session")
+            if cookie != "sf_session" and not app.state.secure and not current
+            else None
+        )
+        token, info = services.identity.open(current or legacy, organization)
+        if legacy and token == legacy:
+            response.delete_cookie("sf_session", httponly=True, samesite="lax")
         request.state.org = info.org
         response.set_cookie(
             cookie,

@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -188,8 +189,8 @@ def application(db: Database, settings: Settings) -> FastAPI:
             return False
 
     cookie = "sf_session"
-    if isinstance(mail, PreviewMail):
-        cookie += "_" + settings.origin.rsplit(":", 1)[1]
+    if settings.environment == "development":
+        cookie += "_" + str(urlsplit(settings.origin).port or 80)
     notices = NoticeDelivery(PgNotices(db), mail) if mail.host else None
     app = create_app(services, settings.origin, ready, cookie=cookie, notices=notices)
     directory = Path(env.get("SPACEFIT_WEB", "web/dist"))

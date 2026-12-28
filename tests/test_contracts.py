@@ -113,6 +113,9 @@ def test_compatible_extension_and_rejected_changes():
 def test_live_schema_and_readme_query(live):
     client, db, settings = live
     expected = json.loads((TARGET / "http.json").read_text())
+    browser = expected["components"]["securitySchemes"]["Browser"]
+    assert browser == {"type": "apiKey", "in": "cookie", "name": "sf_session"}
+    browser["name"] += "_" + str(client.base_url.port)
     assert client.get("/openapi.json").raise_for_status().json() == expected
     paths = expected["paths"]
     assert paths["/api/v1/admin"]["get"]["security"] == [{"Browser": []}]
@@ -128,6 +131,7 @@ def test_live_schema_and_readme_query(live):
     models = examples(ROOT / "docs/api/search.md", (SearchQuery,))
     query = models[0].model_dump(mode="json", by_alias=True, exclude_unset=True)
     client.post("/api/v1/session").raise_for_status()
+    assert browser["name"] in client.cookies
     headers = {"Idempotency-Key": "published"}
     start = client.post("/api/v1/searches", headers=headers, json=query)
     assert start.status_code == 202

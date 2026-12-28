@@ -118,6 +118,12 @@ def exercise():
             session.post("session", headers={"Origin": "https://other.example.org"}).status_code
             == 403
         )
+        schema = session.get(ORIGIN + "/openapi.json").raise_for_status().json()
+        assert schema["components"]["securitySchemes"]["Browser"] == {
+            "type": "apiKey",
+            "in": "cookie",
+            "name": "sf_session",
+        }
         opened = session.post("session").raise_for_status()
         headers = opened.headers["set-cookie"].lower()
         assert "sf_session=" in headers and "secure" in headers and "httponly" in headers

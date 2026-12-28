@@ -426,6 +426,12 @@ def persist(home: Path, profile: Installation, files: dict[str, dict | str]) -> 
             raise ValueError("Подсеть уже занята")
         if known.port == profile.port or known.origin == profile.origin:
             raise ValueError("Порт или адрес уже выделен другой организации")
+        if (
+            known.mode != "development"
+            and profile.mode != "development"
+            and urlsplit(known.origin).hostname == urlsplit(profile.origin).hostname
+        ):
+            raise ValueError("Для отдельной компании или среды укажите другое имя хоста")
         if known.project == profile.project:
             raise ValueError("Этот экземпляр уже зарегистрирован")
         if profile.mode != "development" and (known.bucket_url, known.bucket) == (

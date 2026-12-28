@@ -116,13 +116,13 @@ def capture(client, db, mailbox, factor, crm, checkout):
         "layout": layout,
         "share": link.split("=")[-1],
         "event": event,
-        "session": client.cookies["sf_session"],
+        "session": client.cookies["sf_session_" + str(client.base_url.port)],
         "counts": counts,
     }
 
 
 def validate(client, db, mailbox, crm, checkout, record):
-    client.cookies.set("sf_session", record["session"])
+    client.cookies.set("sf_session_" + str(client.base_url.port), record["session"])
     assert client.get("/api/v1/identity").status_code == 401
     client.cookies.clear()
     link = client.post("/api/v1/shared", json={"token": record["share"]}).raise_for_status().json()

@@ -1,4 +1,8 @@
+import argparse
+import subprocess
+import sys
 from contextlib import ExitStack
+from ipaddress import IPv4Network
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep, time
@@ -8,8 +12,7 @@ import pyotp
 
 from scripts.company import credentials, demo_sign_in, deploy, load, verify
 from scripts.company_stack import ROOT, Stack
-from scripts.install_config import create
-from scripts.local import free_port
+from scripts.install_config import read_profile
 
 API = "/api/v1"
 
@@ -69,18 +72,44 @@ def check(first: Stack, second: Stack) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--subnet", type=IPv4Network)
+    args = parser.parse_args()
+    network = args.subnet
+    if network and network.prefixlen != 27:
+        parser.error("Для двух демонстраций нужен отдельный диапазон IPv4 /27")
     base = ROOT / ".local"
     base.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=base) as folder, ExitStack() as stack:
         root = Path(folder)
         installations = []
-        for slug in ("river", "cliff"):
-            create(root, slug, "Стенд " + slug, free_port())
+        for index, slug in enumerate(("river", "cliff")):
+            command = [
+                sys.executable,
+                "-m",
+                "scripts.company",
+                "--home",
+                str(root),
+                "demo",
+                slug,
+                "--name",
+                "Стенд " + slug,
+                "--no-open",
+            ]
+            if network:
+                command.extend(["--subnet", str(list(network.subnets())[index])])
+            try:
+                subprocess.run(command, check=True)
+            finally:
+                if (root / slug / "profile.json").is_file() and read_profile(
+                    root, slug
+                ).mode == "development":
+                    stack.callback(load(root, slug).compose, "down", "--volumes")
             installation = load(root, slug)
-            stack.callback(installation.compose, "down", "--volumes")
-            report = deploy(installation)
+            report = verify(installation)
             assert report["units"] == 0 and report["pending"] and not report["activated"]
             installations.append(installation)
+        assert installations[0].app.port != installations[1].app.port
         check(*installations)
         latest = deploy(installations[0])
         assert latest["activated"] and latest["migrations"] == []

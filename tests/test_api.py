@@ -112,3 +112,29 @@ def test_sf02_api_version_and_lower_bound(live):
             ][0]["depthMm"]
             == 950
         )
+
+
+def test_local_session_moves_from_previous_name_only_for_matching_project(live):
+    client, _, settings = live
+    initial = client.post("/api/v1/session").raise_for_status().json()
+    name = "sf_session_" + str(client.base_url.port)
+    assert name in client.cookies
+    token = client.cookies[name]
+    with httpx.Client(base_url=settings.origin, trust_env=False) as returning:
+        result = returning.post(
+            "/api/v1/session", headers={"Cookie": "sf_session=" + token}
+        ).raise_for_status()
+        assert result.json()["actor"] == initial["actor"]
+        assert returning.cookies[name] == token
+        assert any(
+            line.startswith("sf_session=") and "Max-Age=0" in line
+            for line in result.headers.get_list("set-cookie")
+        )
+        returning.delete("/api/v1/session").raise_for_status()
+        new = returning.post(
+            "/api/v1/session", headers={"Cookie": "sf_session=" + token}
+        ).raise_for_status()
+        assert new.json()["actor"] != initial["actor"]
+        assert all(
+            not line.startswith("sf_session=") for line in new.headers.get_list("set-cookie")
+        )
