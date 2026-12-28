@@ -230,6 +230,7 @@ def check(stack: Rehearsal, raw: dict) -> dict:
     )
     browser = json.loads(result)
     assert all(browser.values())
+    assert browser["inventoryCreated"] and browser["duplicateUnitRejected"]
     live = verify(stack)
     assert live["activated"] and not live["pending"] and not (stack.root / "first.json").exists()
     again = deploy(stack)

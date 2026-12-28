@@ -2,3 +2,11 @@ services:
   api:
     environment:
       SPACEFIT_PREVIEW_MAIL: "1"
+  manage:
+    volumes:
+      - type: bind
+        source: ../scripts/sample_site.py
+        target: /app/sample_site.py
+        read_only: true
+        bind:
+          create_host_path: false

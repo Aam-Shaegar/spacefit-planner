@@ -53,6 +53,8 @@ def build(version: str, local: bool, *, force: bool = False) -> dict[str, str]:
                 "deploy/Dockerfile",
                 "--target",
                 name,
+                "--build-arg",
+                "SPACEFIT_BUILD=" + version,
                 "--tag",
                 tag,
                 ".",
@@ -151,6 +153,24 @@ class Stack:
         if component == "manage":
             command.extend(["--name", self.app.name])
         return json.loads(self.compose(*command, capture=True).splitlines()[-1])
+
+    def showcase(self) -> dict[str, Any]:
+        if not self.local or self.app.restored:
+            raise ValueError("Для показа нужна отдельная локальная установка")
+        report = self.compose(
+            "run",
+            "--rm",
+            "-T",
+            "--entrypoint",
+            "python",
+            "manage",
+            "-m",
+            "sample_site",
+            "--instance",
+            self.app.project,
+            capture=True,
+        )
+        return json.loads(report.splitlines()[-1])
 
     def issue(self, body: dict[str, str], recover: bool = False) -> None:
         action = "recover-admin" if recover else "first-invite"

@@ -178,6 +178,17 @@ def validate_config(config: dict) -> None:
         raise ValueError("Неизвестная переменная сборки")
 
 
+def verify_build(config: dict, tag: str, build: str) -> None:
+    if ":bundle-" not in tag:
+        return
+    labels = config["config"].get("Labels") or {}
+    if (
+        labels.get("io.spacefit.inputs") != build
+        or tag.partition(":")[2] != f"bundle-{build}-{config['architecture']}"
+    ):
+        raise ValueError("Метка образа не соответствует исходникам или платформе")
+
+
 def legacy_layer(value: dict) -> bool:
     return bool(
         value.get("os") == "linux"
@@ -301,6 +312,7 @@ def inspect_bundle(source: Path, tree: dict[str, bytes], web: Path) -> dict:
         (dependency(item["name"]), item["version"])
         for item in tomllib.loads(tree["uv.lock"].decode())["package"]
     }
+    build = build_revision(tree)
     results: dict[str, dict] = {}
     layers = {}
     references: dict[str, dict[str, str]] = {}
@@ -342,6 +354,7 @@ def inspect_bundle(source: Path, tree: dict[str, bytes], web: Path) -> dict:
             if config.get("os") != "linux" or config.get("architecture") not in {"amd64", "arm64"}:
                 raise ValueError("Нужен образ Linux для AMD64 или ARM64")
             validate_config(config)
+            verify_build(config, tags[0], build)
             actual: dict[str, str] = {}
             packages: set[tuple[str, str]] = set()
             count = 0
@@ -381,7 +394,7 @@ def inspect_bundle(source: Path, tree: dict[str, bytes], web: Path) -> dict:
         raise ValueError("Нужны образы api, ml, train и web")
     with source.open("rb") as handle:
         return {
-            "build": build_revision(tree),
+            "build": build,
             "sha256": file_digest(handle, "sha256").hexdigest(),
             "distinctLayers": len(layers),
             "images": results,

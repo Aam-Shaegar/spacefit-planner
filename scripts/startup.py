@@ -1,3 +1,4 @@
+import json
 import re
 import socket
 import subprocess
@@ -7,7 +8,15 @@ from pathlib import Path
 from pydantic import TypeAdapter
 
 from scripts.company_stack import execute
-from scripts.install_config import CompanyId, Installation, create, read_profile, secure_directory
+from scripts.install_config import (
+    CompanyId,
+    Installation,
+    create,
+    private_bytes,
+    read_profile,
+    secure_directory,
+    write_private,
+)
 
 
 @dataclass(frozen=True)
@@ -92,12 +101,20 @@ def demo_profile(
     name: str | None = None,
     port: int | None = None,
     subnet: str | None = None,
+    showcase: bool = False,
 ) -> Installation:
     directory = home / TypeAdapter(CompanyId).validate_python(org)
+    marker = directory / "showcase.json"
     if directory.exists() or directory.is_symlink():
         profile = read_profile(home, org)
         if profile.mode != "development":
             raise ValueError("Это не демонстрационный профиль. Выберите новый код компании.")
+        if showcase and (
+            profile.restored
+            or not marker.is_file()
+            or json.loads(private_bytes(marker)) != {"project": profile.project}
+        ):
+            raise ValueError("Эта установка не для показа. Выберите новый код компании.")
         if port is not None and port != profile.port:
             raise ValueError("У компании уже есть порт. Повторите запуск без --port.")
         if name is not None and name.strip() != profile.name:
@@ -105,10 +122,13 @@ def demo_profile(
         if subnet and subnet != profile.subnet:
             raise ValueError("Подсеть уже задана в профиле. Запустите без --subnet.")
         return profile
-    return create(
+    profile = create(
         home,
         org,
-        name if name is not None else "Новая компания",
+        name if name is not None else ("Тихий берег" if showcase else "Новая компания"),
         port_for(home, port),
         subnet=subnet,
     )
+    if showcase:
+        write_private(marker, {"project": profile.project})
+    return profile

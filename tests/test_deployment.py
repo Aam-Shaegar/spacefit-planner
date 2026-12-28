@@ -20,6 +20,7 @@ from spacefit.repository.handoff import PgCustody, PgHandoffs
 from spacefit.repository.identity import PgIdentity, fingerprint
 from spacefit.repository.reconciliation import registers
 from spacefit.repository.seed import seed
+from spacefit.repository.stock import revise_stock
 from spacefit.roles import configure, main
 from spacefit.runtime import read_secrets
 
@@ -131,6 +132,11 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
         observer = make_conninfo(dsn, user="reader")
         with closing(Database(runtime)) as db:
             assert PgIdentity(db).guest("north", token_urlsafe(36)).projects
+            with db.transaction() as conn:
+                revise_stock(conn, "north")
+                assert conn.execute(
+                    "SELECT stock_version FROM organizations WHERE id='north'"
+                ).fetchone() == {"stock_version": 1}
         with psycopg.connect(dsn) as owner:
             owner.execute(
                 "UPDATE people SET email='admin@example.com',verified_at=now() WHERE id='fixture'"
@@ -182,6 +188,7 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
             (
                 make_conninfo(dsn, user="office"),
                 [
+                    "UPDATE organizations SET stock_version=1",
                     "SELECT body FROM plan_revisions",
                     "SELECT email FROM people",
                     "SELECT actor FROM leads",
@@ -209,6 +216,7 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
                 observer,
                 [
                     "SELECT email FROM people",
+                    "UPDATE organizations SET stock_version=1",
                     "SELECT email FROM leads",
                     "SELECT payload FROM events",
                     "UPDATE orders SET status='paid'",

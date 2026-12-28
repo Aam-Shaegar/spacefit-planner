@@ -110,7 +110,7 @@ def configure(
         conn.execute(sql.SQL("REVOKE UPDATE,DELETE ON organizations FROM {}").format(server))
         conn.execute(
             sql.SQL(
-                "GRANT UPDATE(name,catalog_revision,domains,theme,tariff,channels,experience,settings_version) ON organizations TO {}"
+                "GRANT UPDATE(name,catalog_revision,domains,theme,tariff,channels,experience,settings_version,stock_version) ON organizations TO {}"
             ).format(server)
         )
         conn.execute(sql.SQL("REVOKE INSERT,UPDATE,DELETE ON handoffs FROM {}").format(server))

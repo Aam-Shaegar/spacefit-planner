@@ -84,7 +84,8 @@ def test_allocate_reuse_and_conflicts(tmp_path):
     assert read_profile(tmp_path, "east") == second
 
 
-def test_demo_never_touches_existing_production(tmp_path, monkeypatch):
+@pytest.mark.parametrize("command", ["demo", "showcase"])
+def test_demo_never_touches_existing_production(tmp_path, monkeypatch, command):
     from scripts import startup
 
     setup = create(
@@ -97,7 +98,7 @@ def test_demo_never_touches_existing_production(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(startup, "engine", lambda: "ok")
     monkeypatch.setattr(
-        sys, "argv", ["company", "--home", str(tmp_path), "demo", "river", "--no-open"]
+        sys, "argv", ["company", "--home", str(tmp_path), command, "river", "--no-open"]
     )
     monkeypatch.setattr(
         company, "deploy", lambda *a, **kw: pytest.fail("запущена рабочая установка")

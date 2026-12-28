@@ -160,6 +160,24 @@ def exercise():
             .json()
         )
         assert saved["version"] == before["version"] + 1
+        unit = dict(
+            complexId="trees",
+            buildingId="first",
+            unitId="t1",
+            typeId="green",
+            complex="Сады",
+            city="Казань",
+            building="Корпус 1",
+            price=3_500_000,
+            rooms=1,
+            floor=2,
+            status="available",
+        )
+        assert session.post("admin/units", json=unit).status_code == 201
+        assert session.post("admin/units", json=unit).status_code == 422
+        card = session.get("admin").raise_for_status().json()
+        assert len(card["units"]) == 1 and card["units"][0]["id"] == "t1"
+        assert not card["types"][0]["publishedId"]
         Path("/tmp/administrator").write_text(session.cookies["sf_session"])
         with httpx.Client(
             base_url=ORIGIN + "/api/v1/", verify=tls, trust_env=False, timeout=10
@@ -177,6 +195,8 @@ def exercise():
                     "starttls": True,
                     "mailDeliveredInsideStand": True,
                     "staffActivated": True,
+                    "inventoryCreated": True,
+                    "duplicateUnitRejected": True,
                     "linkConsumed": True,
                     "brandingPersisted": True,
                     "guestSeparated": True,

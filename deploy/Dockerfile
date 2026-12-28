@@ -11,6 +11,8 @@ RUN npm run build
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS web
 RUN --mount=type=tmpfs,target=/root/.cache mkdir /site && chown 10001:10001 /site
 COPY --from=browser /build/dist /release
+ARG SPACEFIT_BUILD=source
+LABEL io.spacefit.inputs=$SPACEFIT_BUILD
 USER 10001:10001
 CMD ["cp", "-R", "/release/.", "/site/"]
 
@@ -51,6 +53,8 @@ COPY --from=fonts /usr/share/doc/fonts-dejavu-core/copyright /usr/share/doc/font
 COPY --from=backend-packages /app/.venv /app/.venv
 COPY spacefit/ ./spacefit/
 COPY migrations/ ./migrations/
+ARG SPACEFIT_BUILD=source
+LABEL io.spacefit.inputs=$SPACEFIT_BUILD
 USER 10001:10001
 ENTRYPOINT ["python","-m","spacefit.cli"]
 CMD ["api","--host","0.0.0.0","--port","8080"]
@@ -64,6 +68,8 @@ COPY recognition/ ./recognition/
 USER 10001:10001
 
 FROM vision AS ml
+ARG SPACEFIT_BUILD=source
+LABEL io.spacefit.inputs=$SPACEFIT_BUILD
 COPY --from=ml-packages /app/.venv /app/.venv
 ENTRYPOINT ["python","-m","recognition.http"]
 
@@ -71,4 +77,6 @@ FROM vision AS train
 COPY --from=training-packages /app/.venv /app/.venv
 COPY spacefit/service/scale.py ./spacefit/service/
 COPY training/ ./training/
+ARG SPACEFIT_BUILD=source
+LABEL io.spacefit.inputs=$SPACEFIT_BUILD
 ENTRYPOINT ["python","-m","training.train"]

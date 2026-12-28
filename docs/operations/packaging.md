@@ -49,12 +49,14 @@ BUILDID="$(python -c 'from scripts.build_inputs import revision;print(revision()
 TAG="bundle-$BUILDID-$ARCH"
 for target in api web ml train
 do
-  docker build --platform "linux/$ARCH" --file deploy/Dockerfile --target "$target" --tag "spacefit-$target:$TAG" .
+  docker build --platform "linux/$ARCH" --file deploy/Dockerfile --target "$target" --build-arg "SPACEFIT_BUILD=$BUILDID" --tag "spacefit-$target:$TAG" .
 done
 docker image save -o "$OUTPUT/SpaceFit-linux-$ARCH.tar" "spacefit-api:$TAG" "spacefit-web:$TAG" "spacefit-ml:$TAG" "spacefit-train:$TAG"
 python -m scripts.images "$OUTPUT/SpaceFit-linux-$ARCH.tar" --revision HEAD --web web/dist > "$OUTPUT/images-$ARCH.json"
 shasum -a 256 "$OUTPUT/images-$ARCH.json"
 ```
+
+Параметр SPACEFIT_BUILD связывает все четыре образа с одними исходными файлами. В экспорт попадут только метки выбранной сборки. Если движок добавил в индекс данные из ранее загруженных архивов, проверка количества образов остановит выпуск. Соберите комплект на чистом узле и проверьте его заново. Не удаляйте чужие образы или ключи и не исправляйте готовый архив вручную.
 
 Для AMD64 повторите с ARCH=amd64. В Linux без shasum используйте sha256sum. Сборка для другой архитектуры требует подходящего узла или настроенной эмуляции. Не смешивайте платформы в одном архиве. Сохраните хеш отчёта для независимой передачи. Проверьте импорт на целевом Docker, включая повторную установку. Сравните идентификатор конфигурации, манифеста или индекса, который возвращает движок. Любой из них должен относиться к тем же слоям и компоненту.
 

@@ -54,6 +54,22 @@ def check(first: Stack, second: Stack) -> None:
             profile = client.post(stack.app.origin + API + "/session").raise_for_status().json()
             assert profile["org"] == stack.app.org
             assert not profile["role"] and not profile["recognitionEnabled"]
+            site = profile["site"]
+            assert site["brand"]["title"] == stack.app.name
+            if stack is second:
+                assert site["city"] == "Казань" and site["widthMm"] == 850
+                logo = client.get(
+                    stack.app.origin + API + "/brand/" + stack.app.org + "/" + site["brand"]["logo"]
+                ).raise_for_status()
+                assert logo.headers["content-type"] == "image/png"
+                furniture = (
+                    client.get(stack.app.origin + API + "/workspace")
+                    .raise_for_status()
+                    .json()["furniture"][0]
+                )
+                assert [item["kind"] for item in furniture["items"]] == ["sofa", "desk", "closet"]
+            else:
+                assert not site["brand"]["logo"]
         assert len(client.cookies) == 2
         activate_admin(client, first, second)
         response = client.post(second.app.origin + API + "/session").raise_for_status().json()
@@ -90,7 +106,7 @@ def main() -> None:
                 "scripts.company",
                 "--home",
                 str(root),
-                "demo",
+                "showcase" if index else "demo",
                 slug,
                 "--name",
                 "Стенд " + slug,
@@ -107,7 +123,21 @@ def main() -> None:
                     stack.callback(load(root, slug).compose, "down", "--volumes")
             installation = load(root, slug)
             report = verify(installation)
-            assert report["units"] == 0 and report["pending"] and not report["activated"]
+            assert (
+                report["units"] == (12 if index else 0)
+                and report["pending"]
+                and not report["activated"]
+            )
+            if index:
+                repeated = installation.showcase()
+                assert repeated == {
+                    "status": "ready",
+                    "available": 9,
+                    "published": 3,
+                    "complexes": 1,
+                    "stale": 0,
+                }
+                print("Повторная установка сохранила вымышленный каталог")
             installations.append(installation)
         assert installations[0].app.port != installations[1].app.port
         check(*installations)

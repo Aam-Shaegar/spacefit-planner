@@ -84,14 +84,23 @@ test("Настройки компании, перенос стиля, истор
     await expect(button("Убрать логотип")).toBeVisible()
     await button("Сохранить настройки").click()
     await expect(cabinet).toContainText("Настройки организации сохранены · Версия 3")
-    await guest.reload()
-    await expect(guest.locator(".brand img")).toHaveAttribute(
-      "src",
-      /^\/api\/v1\/brand\/north\/[a-f0-9]{64}$/,
-    )
-    expect(await guest.locator(".brand img").evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(
-      32,
-    )
+    const symbol = guest.locator(".brand img")
+    let deliver!: () => void
+    const blocked = new Promise<void>((resolve) => {
+      deliver = resolve
+    })
+    await guest.route("**/api/v1/brand/**", async (route) => {
+      await blocked
+      await route.continue()
+    })
+    try {
+      await guest.reload({ waitUntil: "domcontentloaded" })
+      await expect(symbol).toHaveAttribute("src", /^\/api\/v1\/brand\/north\/[a-f0-9]{64}$/)
+      await expect(symbol).toHaveJSProperty("naturalWidth", 0)
+    } finally {
+      deliver()
+    }
+    await expect(symbol).toHaveJSProperty("naturalWidth", 32)
     await fits(guest.locator("body"))
     expect(errors).toEqual([])
   } finally {

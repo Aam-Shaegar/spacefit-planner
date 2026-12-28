@@ -14,6 +14,7 @@ from scripts.images import (
     image_ids,
     layer_content,
     validate_config,
+    verify_build,
 )
 
 
@@ -160,3 +161,17 @@ def test_oci_index_connects_tag_configuration_and_layers(nested):
         ):
             with pytest.raises(ValueError):
                 image_ids(archive, record | change)
+
+
+def test_delivery_tags_require_matching_build_labels_and_architecture():
+    version = "a" * 20
+    tag = "spacefit-web:bundle-" + version + "-arm64"
+    config = {"config": {"Labels": {"io.spacefit.inputs": version}}, "architecture": "arm64"}
+    verify_build(config, tag, version)
+    verify_build({"config": {}}, "spacefit-api:lab", version)
+    with pytest.raises(ValueError):
+        verify_build(config, tag, "b" * 20)
+    with pytest.raises(ValueError):
+        verify_build(config, tag.replace("arm64", "amd64"), version)
+    with pytest.raises(ValueError):
+        verify_build({**config, "config": {}}, tag, version)

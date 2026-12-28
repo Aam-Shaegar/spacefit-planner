@@ -218,11 +218,12 @@ def open_demo(stack: Stack, info: dict[str, Any]) -> None:
 
 
 def start_demo(home: Path, args: argparse.Namespace) -> None:
-    if not args.no_open and not sys.stdout.isatty():
+    showcase = args.action == "showcase"
+    if not showcase and not args.no_open and not sys.stdout.isatty():
         raise ValueError("Для автоматического запуска без входа добавьте --no-open.")
     print(startup.engine(), flush=True)
     profile = startup.demo_profile(
-        home, args.org, name=args.name, port=args.port, subnet=args.subnet
+        home, args.org, name=args.name, port=args.port, subnet=args.subnet, showcase=showcase
     )
     root = home / profile.org
     stack = Stack(profile, root, revision())
@@ -237,9 +238,20 @@ def start_demo(home: Path, args: argparse.Namespace) -> None:
             services = stack.compose("ps", "--services", "--status", "running", capture=True)
             live = {"api", "worker", "db", "storage"} <= set(services.splitlines())
     state = verify(stack) if live else deploy(stack)
+    if showcase:
+        example = stack.showcase()
+        print("Планировок", example["published"], "· свободных квартир", example["available"])
+        if example["status"] == "edited":
+            print(
+                "Каталог уже редактировали. Изменения сохранены. Для нового примера выберите другой код."
+            )
     print("Адрес компании", profile.origin)
     print("Локальная демонстрация готова. Используйте только вымышленные контакты и планы.")
-    if args.no_open:
+    if showcase:
+        print("Для входа в кабинет выполните python -m scripts.company demo", profile.org)
+        if not args.no_open:
+            webbrowser.open(profile.origin)
+    elif args.no_open:
         print("Для входа выполните python -m scripts.company enter", profile.org)
     else:
         open_demo(stack, state)
@@ -257,14 +269,22 @@ def main() -> None:
         "doctor", help="Проверить локальный Docker и свободный порт до установки"
     )
     doctor.add_argument("--port", type=int)
-    demo = commands.add_parser("demo", help="Создать или повторно открыть демонстрацию компании")
-    demo.add_argument("org", nargs="?", default="showroom")
-    demo.add_argument("--name", help="Начальное название новой компании")
-    demo.add_argument(
-        "--port", type=int, help="Локальный порт, по умолчанию первый свободный от 53880 до 53979"
-    )
-    demo.add_argument("--subnet", help="Свободная подсеть контейнеров IPv4 от /24 до /28")
-    demo.add_argument("--no-open", action="store_true", help="Запуск без браузера и показа кода")
+    for command, slug, help_text in (
+        ("demo", "showroom", "Создать или повторно открыть демонстрацию компании"),
+        ("showcase", "coast", "Показать покупателю сайт с вымышленными квартирами"),
+    ):
+        demo = commands.add_parser(command, help=help_text)
+        demo.add_argument("org", nargs="?", default=slug)
+        demo.add_argument("--name", help="Начальное название новой компании")
+        demo.add_argument(
+            "--port",
+            type=int,
+            help="Локальный порт, по умолчанию первый свободный от 53880 до 53979",
+        )
+        demo.add_argument("--subnet", help="Свободная подсеть контейнеров IPv4 от /24 до /28")
+        demo.add_argument(
+            "--no-open", action="store_true", help="Запуск без браузера и показа кода"
+        )
     bundle = commands.add_parser(
         "images", help="Проверить и зарегистрировать готовые образы выпуска"
     )
@@ -376,7 +396,7 @@ def main() -> None:
         )
         return
     with locked(home):
-        if args.action == "demo":
+        if args.action in {"demo", "showcase"}:
             start_demo(home, args)
             return
         if args.action == "init":
