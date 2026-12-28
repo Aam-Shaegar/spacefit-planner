@@ -2,6 +2,7 @@ import argparse
 import hmac
 import os
 import re
+import ssl
 from hashlib import sha256
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -75,7 +76,12 @@ def download(payload: RequestFile, base: str) -> bytes:
     data = bytearray()
     timeout = monotonic() + 12
     with httpx.stream(
-        "GET", address, timeout=httpx.Timeout(8, connect=3), follow_redirects=False, trust_env=False
+        "GET",
+        address,
+        timeout=httpx.Timeout(8, connect=3),
+        follow_redirects=False,
+        trust_env=False,
+        verify=ssl.create_default_context() if address.startswith("https:") else True,
     ) as response:
         if response.status_code != 200:
             raise Unavailable("Не удалось прочитать файл")
@@ -174,7 +180,11 @@ def main() -> None:
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=51912, type=int)
+    parser.add_argument("--tls-cert", type=Path)
+    parser.add_argument("--tls-key", type=Path)
     args = parser.parse_args()
+    if bool(args.tls_cert) != bool(args.tls_key):
+        parser.error("Укажите сертификат и ключ TLS вместе")
     read_secrets("ml")
     cv.setNumThreads(1)
     weights = Weights.load(args.weights, args.sha256)
@@ -184,7 +194,15 @@ def main() -> None:
         os.environ["SPACEFIT_ML_KEY"],
         os.getenv("SPACEFIT_ENV") == "development",
     )
-    uvicorn.run(service, host=args.host, port=args.port, access_log=False, proxy_headers=False)
+    uvicorn.run(
+        service,
+        host=args.host,
+        port=args.port,
+        access_log=False,
+        proxy_headers=False,
+        ssl_certfile=args.tls_cert,
+        ssl_keyfile=args.tls_key,
+    )
 
 
 if __name__ == "__main__":

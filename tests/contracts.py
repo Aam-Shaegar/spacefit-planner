@@ -102,7 +102,29 @@ def check_connector_template(doc: Path) -> int:
                 raise ValueError("Оставьте поля секретов пустыми")
             entries[0][field] = token_urlsafe(34)
         merge(section, entries, records, org, False)
-    validate(org, {}, records)
+    validate(org, {"api": {}, "worker": {}}, records)
+    return 1
+
+
+def check_model_template(doc: Path) -> int:
+    from hashlib import sha256
+    from secrets import token_urlsafe
+
+    from scripts.connections import unique
+    from scripts.model_routes import Registration
+
+    blocks = re.findall(r"^```json\n(.*?)\n```$", doc.read_text(), re.S | re.M)
+    if len(blocks) != 1:
+        raise ValueError("Ожидается один шаблон распознавания")
+    raw = json.loads(blocks[0], object_pairs_hook=unique)
+    if raw["key"] != "":
+        raise ValueError("Оставьте ключ распознавания пустым")
+    raw["key"] = token_urlsafe(34)
+    for name in ("primary", "candidate"):
+        if raw[name]["sha256"] != "":
+            raise ValueError("Контрольная сумма предоставляется с весами")
+        raw[name]["sha256"] = sha256(name.encode()).hexdigest()
+    Registration.model_validate(raw)
     return 1
 
 
@@ -112,6 +134,8 @@ def verify_examples() -> int:
         name = doc.relative_to(ROOT).as_posix().removeprefix("docs/")
         if name == "operations/installation.md":
             total += check_customer_template(doc)
+        elif name == "operations/models.md":
+            total += check_model_template(doc)
         elif name == "operations/connections.md":
             total += check_connector_template(doc)
         else:

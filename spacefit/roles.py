@@ -104,7 +104,7 @@ def configure(
         )
         conn.execute(
             sql.SQL(
-                "REVOKE UPDATE,DELETE ON audit,ledger,payment_receipts,model_changes,company_history,company_images FROM {}"
+                "REVOKE UPDATE,DELETE ON audit,ledger,payment_receipts,model_changes,model_registry,company_history,company_images FROM {}"
             ).format(server)
         )
         conn.execute(sql.SQL("REVOKE UPDATE,DELETE ON organizations FROM {}").format(server))

@@ -52,6 +52,8 @@ def inventory(conn: Connection) -> Inventory:
         tracked = (*tracked, "company_history", "company_images")
     if any(change["file"] == "017_notices.sql" for change in changes):
         tracked = (*tracked, "visit_notices")
+    if any(change["file"] == "019_inference.sql" for change in changes):
+        tracked = (*tracked, "model_registry")
     for table in tracked:
         item = conn.execute(
             sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))

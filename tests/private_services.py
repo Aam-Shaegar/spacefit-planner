@@ -191,6 +191,8 @@ def check_connectors(action: str):
     ) as session:
         session.cookies.set("sf_session", Path("/tmp/administrator").read_text())
         response = session.get("admin/setup").raise_for_status().json()
+        if action == "restored":
+            assert session.post("session").raise_for_status().json()["recognitionEnabled"]
         assert response["crm"] == (["office"] if enabled else [])
         assert response["payment"] == (["billing"] if enabled else [])
         assert response["profile"]["experience"]["brand"]["title"] == "Квартиры у реки"

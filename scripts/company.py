@@ -105,6 +105,13 @@ def deploy(stack: Stack, *, force: bool = False) -> dict:
     migrated = stack.commission("migrate")
     stack.compose("run", "--rm", "-T", "grants")
     state = access(stack)
+    if not stack.local:
+        from scripts.model_routes import compatible, installed
+
+        routes = installed(stack.root / stack.app.access, stack.app.org)
+        if routes:
+            compatible(routes, state)
+            stack.commission("models")
     print("Запускаются сайт и обработчики", flush=True)
     record = stack.root / "running.json"
     old = json.loads(private_bytes(record)) if record.exists() else None
@@ -234,6 +241,7 @@ def main() -> None:
     )
     for task, help_text in (
         ("up", "Собрать и запустить, при необходимости обновить"),
+        ("models", "Проверить и подключить службы распознавания планов"),
         ("connections", "Проверить и подключить CRM, оплату и источники квартир"),
         ("verify", "Сверить службы, доступы, хранилище и почту"),
         ("status", "Показать контейнеры"),
@@ -247,6 +255,12 @@ def main() -> None:
     ):
         parser = commands.add_parser(task, help=help_text)
         parser.add_argument("org")
+        if task == "models":
+            choice = parser.add_mutually_exclusive_group()
+            choice.add_argument("--file", type=Path, help="Закрытый JSON с адресами и ключом")
+            choice.add_argument("--disable", action="store_true", help="Отключить распознавание")
+            parser.add_argument("--apply", action="store_true")
+            parser.add_argument("--rotate", action="store_true")
         if task == "connections":
             spec = parser.add_mutually_exclusive_group()
             spec.add_argument("--file", type=Path, help="Закрытый JSON-файл подключений")
@@ -319,6 +333,25 @@ def main() -> None:
             from scripts.profile_vault import seal
 
             print(json.dumps(seal(stack, args.output, args.recipient)))
+            return
+        if args.action == "models":
+            from scripts.connections import activate_changes
+            from scripts.model_routes import active, prepare_models, summary
+            from scripts.model_routes import report as model_report
+
+            if args.rotate and not args.file:
+                cli.error("Для замены ключа укажите --file")
+            if args.file or args.disable:
+                batch = prepare_models(stack, args.file, rotate=args.rotate)
+                if not args.apply:
+                    print("Предварительная проверка. Изменения не применены.")
+                    print(json.dumps(summary(active(stack.app.org, batch.files["worker"]))))
+                    return
+                activate_changes(stack, batch)
+                print("Изменения применены" if batch.changed else "Изменений нет")
+            elif args.apply:
+                cli.error("Укажите --file или --disable")
+            print(json.dumps(model_report(load(home, args.org))))
             return
         if args.action == "connections":
             from scripts.connections import activate_changes, prepare, show, undo

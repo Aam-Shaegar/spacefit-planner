@@ -18,6 +18,7 @@ from scripts.install_config import (
     read_profile,
     write_private,
 )
+from scripts.model_routes import KEY, ROUTES, active, compatible
 from spacefit.domain.catalog import Feed
 from spacefit.service.partners import Profiles
 
@@ -84,6 +85,15 @@ def read_files(stack: Stack) -> tuple[Files, Records]:
 
 
 def validate(org: str, files: Files, records: Records) -> None:
+    if {KEY, ROUTES} & files["api"].keys():
+        raise ValueError("Ключ распознавания доступен только обработчику")
+    if active(org, files["worker"]) and any(
+        value == files["worker"][KEY]
+        for credentials in files.values()
+        for name, value in credentials.items()
+        if name != KEY
+    ):
+        raise ValueError("Для распознавания нужен отдельный ключ")
     keys = {
         value
         for payload in files.values()
@@ -254,11 +264,21 @@ def switch(stack: Stack, target: str) -> dict:
     candidate = clone(stack, app=profile)
     files, records = read_files(candidate)
     validate(candidate.app.org, files, records)
-    protect(records, stack.commission("manage"))
+    state = stack.commission("manage")
+    protect(records, state)
+    previous = read_files(stack)[0]["worker"]
+    changed = any(previous.get(name) != files["worker"].get(name) for name in (KEY, ROUTES))
+    models = active(stack.app.org, files["worker"])
+    if changed:
+        compatible(models, state)
+        if models:
+            candidate.commission("models")
     write_private(marker, {"project": profile.project, "old": stack.app.access, "new": target})
     try:
         report = refresh(candidate)
         protect(records, report)
+        if changed:
+            compatible(models, report)
         replace(stack.root / "profile.json", profile.model_dump(mode="json"))
     except Exception:
         try:

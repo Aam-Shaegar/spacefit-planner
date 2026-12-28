@@ -17,7 +17,7 @@ ACCESS = {
         "SPACEFIT_PAYMENT_PROFILES",
         "SPACEFIT_STOCK_FEEDS",
     },
-    "worker": DATABASE | FILES | INFERENCE | PROFILES,
+    "worker": DATABASE | FILES | INFERENCE | PROFILES | {"SPACEFIT_MODEL_ROUTES"},
     "ml": INFERENCE,
     "migrate": DATABASE,
     "seed": DATABASE,

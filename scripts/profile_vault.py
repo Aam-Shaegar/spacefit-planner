@@ -27,6 +27,7 @@ from scripts.install_config import (
     secure_directory,
 )
 from scripts.local import environment
+from scripts.model_routes import KEY, ROUTES
 
 LIMIT = 8 * 1024 * 1024
 MOUNTS = ("api", "worker", "owner", "management", "grants")
@@ -104,6 +105,9 @@ class Packet(Strict):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{54}", api[CONTACT]):
             raise ValueError
         Fernet(api[ENROLLMENT])
+        for name in (KEY, ROUTES):
+            if name in self.files["worker"]:
+                worker[name] = self.files["worker"][name]
         for key in NAMES.values():
             if key in original:
                 api[key] = original[key]

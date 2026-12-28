@@ -78,3 +78,28 @@ services:
       interval: 3s
       timeout: 3s
       retries: 15
+  reader:
+    image: ${SF_TEST_READER:?}
+    networks:
+      default:
+        aliases: [reader.example.org]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=160m,mode=1777
+    environment:
+      SPACEFIT_ENV: production
+      SPACEFIT_CONFIG_FILE: /fixture/settings.json
+      SPACEFIT_ML_S3_BASE: https://objects.example.org:9000/catalog-files
+      SSL_CERT_FILE: /fixture/authority.pem
+    volumes:
+      - type: bind
+        source: ${SF_TEST_FIXTURES:?}/reader
+        target: /fixture
+        read_only: true
+    command: ["--weights","/fixture/weights.npz","--sha256","${SF_TEST_DIGEST:?}","--host","0.0.0.0","--port","8081","--tls-cert","/fixture/service.crt","--tls-key","/fixture/service.key"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8081),2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

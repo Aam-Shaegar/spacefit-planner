@@ -12,6 +12,7 @@ from spacefit.bootstrap import mail_service, object_store
 from spacefit.config import Settings
 from spacefit.domain.model import Identifier, Name
 from spacefit.domain.search import Scope
+from spacefit.model_check import check_models, usage
 from spacefit.repository.company import required_channels
 from spacefit.repository.db import Database, migrate, uid
 from spacefit.repository.staff import provision
@@ -43,7 +44,7 @@ def ensure(db: Database, org: str, instance: str, name: str) -> dict:
 
 
 def probe(settings: Settings, component: str, instance: str) -> dict:
-    status = {}
+    status: dict[str, object] = {}
     with closing(Database(settings.dsn)) as db, db.transaction() as conn:
         if not conn.execute(
             """SELECT o.id FROM organizations o JOIN spacefit_installation i ON i.org=o.id
@@ -63,11 +64,14 @@ def probe(settings: Settings, component: str, instance: str) -> dict:
                 ):
                     raise ValueError("Неверная привязка ключа")
             status["enrollment"] = True
-        else:
+        elif component == "worker":
             heartbeat = conn.execute("""SELECT DISTINCT unnest(kinds) AS kind FROM worker_heartbeat
               WHERE observed_at>now()-interval '45 seconds'""").fetchall()
             active = {row["kind"] for row in heartbeat}
-            if not {"search", "purge", "import", "export", "resync", "crm"} <= active:
+            required = {"search", "purge", "import", "export", "resync", "crm"}
+            if os.getenv("SPACEFIT_ML_URL"):
+                required.add("extract")
+            if not required <= active:
                 raise ValueError("Фоновые обработчики ещё не готовы")
             status["jobs"] = True
     if component == "api":
@@ -93,17 +97,19 @@ def probe(settings: Settings, component: str, instance: str) -> dict:
     finally:
         store.delete(scope, name)
     status["storage"] = True
+    if component == "models" or (component == "worker" and os.getenv("SPACEFIT_ML_URL")):
+        status["models"] = check_models(settings, store, scope)
     return status
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("component", choices=["migrate", "manage", "api", "worker"])
+    parser.add_argument("component", choices=["migrate", "manage", "api", "worker", "models"])
     parser.add_argument("--instance", required=True)
     parser.add_argument("--name")
     parser.add_argument("--existing", action="store_true")
     args = parser.parse_args()
-    read_secrets(args.component)
+    read_secrets("worker" if args.component == "models" else args.component)
     settings = Settings.load()
     instance = TypeAdapter(Identifier).validate_python(args.instance)
     org = TypeAdapter(Identifier).validate_python(settings.tenant)
@@ -117,6 +123,7 @@ def main() -> None:
     elif args.component == "manage":
         with closing(Database(settings.dsn)) as db:
             report = ensure(db, org, instance, TypeAdapter(Name).validate_python(args.name))
+            report["modelUse"] = usage(db, org)
     else:
         report = probe(settings, args.component, instance)
     print(json.dumps(report))

@@ -8,6 +8,7 @@ from typing import Any
 
 from scripts.install_config import Installation
 from scripts.local import environment
+from scripts.model_routes import installed
 
 ROOT = Path(__file__).resolve().parents[1]
 INPUTS = (
@@ -18,6 +19,7 @@ INPUTS = (
     "spacefit/*.py",
     "spacefit/*/*.py",
     "migrations/*.sql",
+    "recognition/*.py",
     "web/index.html",
     "web/tsconfig.json",
     "web/package*.json",
@@ -106,6 +108,7 @@ class Stack:
     def parameters(self) -> dict[str, str]:
         profile = self.app
         tags = images(self.version, self.local)
+        models = installed(self.root / profile.access, profile.org) if not self.local else None
         return {
             "SF_ENV": profile.mode,
             "SF_ORG": profile.org,
@@ -128,7 +131,9 @@ class Stack:
             "SF_SMTP_PORT": str(profile.smtp_port),
             "SF_SMTP_FROM": profile.smtp_from or "spacefit@example.invalid",
             "SF_TRUSTED_PROXIES": ",".join(profile.trusted_proxies),
-            "SF_WORK_KINDS": "search,export,purge,import,resync,crm",
+            "SF_WORK_KINDS": "search,export,purge,import,resync,crm"
+            + (",extract" if models else ""),
+            **(models.options() if models else {}),
             "SF_WORKERS": str(profile.workers),
             "SF_SUBNET": profile.subnet or "",
         }
@@ -162,7 +167,14 @@ class Stack:
         if component in ("api", "worker"):
             command = ["exec", "-T", component, "python"]
         else:
-            command = ["run", "--rm", "-T", "--entrypoint", "python", component]
+            command = [
+                "run",
+                "--rm",
+                "-T",
+                "--entrypoint",
+                "python",
+                "worker" if component == "models" else component,
+            ]
         command.extend(["-m", "spacefit.commission", component, "--instance", self.app.project])
         if component == "migrate" and self.app.restored:
             command.append("--existing")

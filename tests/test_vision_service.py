@@ -261,3 +261,29 @@ def test_candidate_lanes():
     assert main.version == "v1" and shadow == "v2"
     with pytest.raises(Unavailable):
         select_lane(config, "v1", "v3", "0")
+
+
+def test_real_model_check_deletes_temporary_s3_object_after_good_and_failed_call(
+    monkeypatch, local_server, vision_model, s3, db, scope, schema
+):
+    from spacefit.config import Settings
+    from spacefit.model_check import check_models, usage
+
+    settings = Settings(schema, "http://127.0.0.1:51880", scope.org)
+    prefix = scope.org + "/" + scope.project + "/assets/"
+
+    def objects():
+        return s3.client.list_objects_v2(Bucket=s3.bucket, Prefix=prefix).get("Contents", [])
+
+    initial = objects()
+    with link(monkeypatch, local_server, vision_model, s3) as url:
+        monkeypatch.setenv("SPACEFIT_ML_URL", url)
+        monkeypatch.setenv("SPACEFIT_ML_SHA256", "0" * 64)
+        with pytest.raises(Unavailable):
+            check_models(settings, s3, scope)
+        assert not usage(db, scope.org)["known"] and objects() == initial
+        artifact = vision_model[1]["sha256"]
+        monkeypatch.setenv("SPACEFIT_ML_SHA256", artifact)
+        assert check_models(settings, s3, scope) == [vision_model[2].version]
+        assert usage(db, scope.org)["known"] == {vision_model[2].version: artifact}
+        assert objects() == initial

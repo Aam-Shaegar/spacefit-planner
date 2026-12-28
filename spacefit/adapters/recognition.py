@@ -1,4 +1,5 @@
 import re
+import ssl
 from urllib.parse import urlsplit
 
 import httpx
@@ -36,6 +37,7 @@ class HttpExtractor:
             raise ValueError("В рабочей среде модель доступна по HTTPS")
         self.address = address.rstrip("/") + "/ml/v1/extract"
         self.key = key
+        self.tls = ssl.create_default_context() if target.scheme == "https" else True
         if not (development and artifact is None) and not re.fullmatch(
             r"[a-f0-9]{64}", artifact or ""
         ):
@@ -59,6 +61,7 @@ class HttpExtractor:
                 timeout=httpx.Timeout(36, connect=3),
                 follow_redirects=False,
                 trust_env=False,
+                verify=self.tls,
             )
             if response.status_code == 422:
                 raise BadInput("crop", "Проверьте границы и страницу чертежа")
