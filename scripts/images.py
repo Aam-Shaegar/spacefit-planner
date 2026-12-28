@@ -11,6 +11,7 @@ from hashlib import file_digest, sha256
 from pathlib import Path, PurePosixPath
 from typing import IO
 
+from scripts.build_inputs import revision as build_revision
 from scripts.guard import SENSITIVE, git, inspect
 
 ENVIRONMENT = {
@@ -234,11 +235,68 @@ def check_metadata(
             raise ValueError("Неизвестный объект OCI")
 
 
+def image_ids(bundle: tarfile.TarFile, record: dict) -> list[str]:
+    def blob(path: str) -> str:
+        if not re.fullmatch("blobs/sha256/[a-f0-9]{64}", path):
+            raise ValueError("Неверный путь объекта OCI")
+        return path.split("/")[-1]
+
+    configuration = blob(record["Config"])
+    layers = [blob(path) for path in record["Layers"]]
+    result: set[str] = set()
+
+    def descriptor(item: dict) -> tuple[str, dict]:
+        digest = item["digest"]
+        if not re.fullmatch("sha256:[a-f0-9]{64}", digest):
+            raise ValueError("Неверный идентификатор образа")
+        code = digest[7:]
+        entry = bundle.getmember("blobs/sha256/" + code)
+        if entry.size > 2_000_000:
+            raise ValueError("Неверный размер манифеста")
+        return code, json.load(file(bundle, entry))
+
+    for item in json.load(file(bundle, "index.json"))["manifests"]:
+        top, index = descriptor(item)
+        members = [
+            entry
+            for entry in index.get("manifests", [])
+            if entry.get("platform", {}).get("os") != "unknown"
+        ]
+        if len(members) > 1:
+            raise ValueError("Для передачи соберите каждую платформу в свой архив")
+        code, manifest = descriptor(members[0]) if members else (top, index)
+        if manifest.get("config", {}).get("digest") != "sha256:" + configuration:
+            continue
+        tags = item.get("annotations", {})
+        name = tags.get("io.containerd.image.name")
+        ref = tags.get("org.opencontainers.image.ref.name")
+        tag = record["RepoTags"][0]
+        if (
+            result
+            or name is not None
+            and name not in {tag, "docker.io/library/" + tag}
+            or ref is not None
+            and ref not in {tag, tag.split(":")[-1]}
+        ):
+            raise ValueError("Индекс OCI расходится с меткой образа")
+        if [entry["digest"] for entry in manifest["layers"]] != [
+            "sha256:" + layer for layer in layers
+        ]:
+            raise ValueError("Слои образа расходятся с индексом OCI")
+        result.update((top, code, configuration))
+    if not result:
+        raise ValueError("Конфигурация отсутствует в индексе OCI")
+    return sorted(result)
+
+
 def check_bundle(source: Path, revision: str, web: Path) -> dict:
     commit = (
         git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
     )
-    tree = git_files(commit)
+    return {"commit": commit, **inspect_bundle(source, git_files(commit), web)}
+
+
+def inspect_bundle(source: Path, tree: dict[str, bytes], web: Path) -> dict:
     locked = {
         (dependency(item["name"]), item["version"])
         for item in tomllib.loads(tree["uv.lock"].decode())["package"]
@@ -263,7 +321,10 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
                 "repositories",
             }:
                 raise ValueError("Требуется формат архива Docker с объектами OCI")
-        for record in json.load(file(bundle, "manifest.json")):
+        records = json.load(file(bundle, "manifest.json"))
+        if len(json.load(file(bundle, "index.json"))["manifests"]) != len(records):
+            raise ValueError("Количество образов расходится с индексом OCI")
+        for record in records:
             tags = record.get("RepoTags") or []
             if len(tags) != 1 or not (
                 match := re.fullmatch(r"spacefit-(api|train|ml|web):[a-zA-Z0-9._-]+", tags[0])
@@ -274,7 +335,12 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
             references[repository] = {tag: record["Layers"][-1].split("/")[-1]}
             if label in results:
                 raise ValueError("Две сборки одного компонента")
+            identifiers = image_ids(bundle, record)
+            if any(set(identifiers).intersection(item["identifiers"]) for item in results.values()):
+                raise ValueError("Повторная ссылка на образ")
             config = json.load(file(bundle, record["Config"]))
+            if config.get("os") != "linux" or config.get("architecture") not in {"amd64", "arm64"}:
+                raise ValueError("Нужен образ Linux для AMD64 или ARM64")
             validate_config(config)
             actual: dict[str, str] = {}
             packages: set[tuple[str, str]] = set()
@@ -304,6 +370,7 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
                 "tag": tags[0],
                 "architecture": config["architecture"],
                 "configuration": record["Config"].split("/")[-1],
+                "identifiers": identifiers,
                 "layers": len(record["Layers"]),
                 "files": count,
                 "applicationFiles": len(actual),
@@ -314,7 +381,7 @@ def check_bundle(source: Path, revision: str, web: Path) -> dict:
         raise ValueError("Нужны образы api, ml, train и web")
     with source.open("rb") as handle:
         return {
-            "commit": commit,
+            "build": build_revision(tree),
             "sha256": file_digest(handle, "sha256").hexdigest(),
             "distinctLayers": len(layers),
             "images": results,

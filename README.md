@@ -16,6 +16,8 @@ uv run --locked --extra api python -m scripts.company demo
 
 Демонстрация хранит почту локально, используйте в ней только вымышленные данные. Отдельный домен, внешняя база, доставка писем и обновления описаны в [руководстве по внедрению](docs/operations/installation.md).
 
+Если компания получила готовые образы, [проверьте и подключите комплект](docs/operations/installation.md#готовые-образы) до первого запуска. Сборка приложения из исходников остаётся доступной.
+
 ## Первый результат
 
 В [локальной установке](docs/operations/lab.md) откройте [http://127.0.0.1:51880](http://127.0.0.1:51880) в новом профиле браузера. Пример «Студия у парка» уже загружен из учебного каталога. В комнате 450 × 340 см стоят два стола 120 × 70 см и диван 220 × 95 см. Минимальный проход до балкона задан 80 см.
@@ -29,7 +31,7 @@ uv run --locked --extra api python -m scripts.company demo
 ```sh
 git clone https://github.com/Aam-Shaegar/spacefit-planner.git
 cd spacefit-planner
-git switch --detach v0.1.0
+git switch --detach v0.2.0
 uv sync --locked --all-extras
 source .venv/bin/activate
 python -m scripts.lab prepare

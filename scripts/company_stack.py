@@ -2,44 +2,14 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from scripts.build_inputs import ROOT as ROOT
+from scripts.build_inputs import revision as revision
 from scripts.install_config import Installation
 from scripts.local import environment
 from scripts.model_routes import installed
-
-ROOT = Path(__file__).resolve().parents[1]
-INPUTS = (
-    ".dockerignore",
-    "pyproject.toml",
-    "uv.lock",
-    "deploy/Dockerfile",
-    "spacefit/*.py",
-    "spacefit/*/*.py",
-    "migrations/*.sql",
-    "recognition/*.py",
-    "web/index.html",
-    "web/tsconfig.json",
-    "web/package*.json",
-    "web/notices.mjs",
-    "web/src/*.tsx",
-    "web/src/*.ts",
-    "web/src/*.css",
-    "web/public/*.js",
-    "web/public/*.svg",
-    "examples/stock.csv",
-)
-
-
-def revision() -> str:
-    digest = sha256()
-    for pattern in INPUTS:
-        for path in sorted(ROOT.glob(pattern)):
-            digest.update(path.relative_to(ROOT).as_posix().encode())
-            digest.update(sha256(path.read_bytes()).digest())
-    return digest.hexdigest()[:20]
 
 
 def execute(

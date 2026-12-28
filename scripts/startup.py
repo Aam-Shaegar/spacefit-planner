@@ -1,6 +1,7 @@
 import re
 import socket
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -9,7 +10,17 @@ from scripts.company_stack import execute
 from scripts.install_config import CompanyId, Installation, create, read_profile, secure_directory
 
 
-def engine() -> str:
+@dataclass(frozen=True)
+class Engine:
+    architecture: str
+    version: str
+    compose: str
+
+    def __str__(self) -> str:
+        return f"Docker linux/{self.architecture} {self.version} · Compose {self.compose}"
+
+
+def engine() -> Engine:
     try:
         endpoint = execute(
             "context",
@@ -40,7 +51,8 @@ def engine() -> str:
     version = re.fullmatch(r"v?(\d+)\.\d+[a-zA-Z0-9.+_-]*", compose)
     if not version or int(version[1]) < 2:
         raise ValueError("Требуется Docker с подключаемым модулем Compose версии 2 или новее.")
-    return "Docker " + server + " · Compose " + compose
+    platform, number = server.split()
+    return Engine(platform.split("/")[1], number, compose)
 
 
 def port_for(home: Path, port: int | None = None) -> int:

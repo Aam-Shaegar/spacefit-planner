@@ -11,6 +11,7 @@ from scripts.images import (
     check_metadata,
     dependency,
     guard_name,
+    image_ids,
     layer_content,
     validate_config,
 )
@@ -118,3 +119,44 @@ def test_classic_docker_references_must_match_last_layer():
         metadata[1] = ("blobs/sha256/example", json.dumps(legacy | update).encode())
         with tarfile.open(fileobj=layer(metadata)) as archive, pytest.raises(ValueError):
             check_metadata(archive, set(), references)
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_oci_index_connects_tag_configuration_and_layers(nested):
+    root = "blobs/sha256/"
+    configuration = "c" * 64
+    payload = "a" * 64
+    tag = "spacefit-api:lab"
+    record = {"Config": root + configuration, "Layers": [root + payload], "RepoTags": [tag]}
+    blobs = []
+
+    def store(value):
+        data = json.dumps(value).encode()
+        code = sha256(data).hexdigest()
+        blobs.append((root + code, data))
+        return {"digest": "sha256:" + code, "size": len(data)}
+
+    manifest = store(
+        {
+            "config": {"digest": "sha256:" + configuration},
+            "layers": [{"digest": "sha256:" + payload}],
+        }
+    )
+    foreign = {"digest": "sha256:" + "e" * 64, "platform": {"os": "unknown"}}
+    main = store({"manifests": [manifest, foreign]}) if nested else manifest
+    main["annotations"] = {"io.containerd.image.name": "docker.io/library/" + tag}
+    data = json.dumps({"manifests": [main]}).encode()
+    with tarfile.open(fileobj=layer([("index.json", data), *blobs])) as archive:
+        assert set(image_ids(archive, record)) == {
+            configuration,
+            main["digest"][7:],
+            manifest["digest"][7:],
+        }
+        for change in (
+            {"Layers": [root + "b" * 64]},
+            {"Config": root + "d" * 64},
+            {"RepoTags": ["spacefit-web:lab"]},
+            {"Layers": ["elsewhere/" + payload]},
+        ):
+            with pytest.raises(ValueError):
+                image_ids(archive, record | change)

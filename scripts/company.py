@@ -8,7 +8,7 @@ import sys
 import time
 import webbrowser
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_urlsafe
@@ -265,6 +265,15 @@ def main() -> None:
     )
     demo.add_argument("--subnet", help="Свободная подсеть контейнеров IPv4 от /24 до /28")
     demo.add_argument("--no-open", action="store_true", help="Запуск без браузера и показа кода")
+    bundle = commands.add_parser(
+        "images", help="Проверить и зарегистрировать готовые образы выпуска"
+    )
+    bundle.add_argument("archive", type=Path)
+    bundle.add_argument("--report", type=Path, required=True, help="Отчёт проверки четырёх образов")
+    bundle.add_argument("--sha256", required=True, help="Согласованная контрольная сумма отчёта")
+    bundle.add_argument(
+        "--apply", action="store_true", help="Загрузить проверенный архив и подготовить теги"
+    )
     init = commands.add_parser("init", help="Создать изолированный профиль без запуска")
     init.add_argument("org")
     init.add_argument("--name", required=True)
@@ -353,6 +362,18 @@ def main() -> None:
         print(startup.engine())
         print("Свободный порт для новой установки", startup.port_for(home, args.port))
         print("Сборка", revision())
+        return
+    if args.action == "images":
+        from scripts.bundle import install
+
+        with locked(home) if args.apply else nullcontext():
+            image_status = install(args.archive, args.report, args.sha256, apply=args.apply)
+        print(json.dumps(image_status, ensure_ascii=False))
+        print(
+            "Образы проверены и подготовлены."
+            if args.apply
+            else "Комплект проверен. Для установки добавьте --apply."
+        )
         return
     with locked(home):
         if args.action == "demo":

@@ -9,7 +9,7 @@ COPY web/public/ ./public/
 RUN npm run build
 
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS web
-RUN mkdir /site && chown 10001:10001 /site
+RUN --mount=type=tmpfs,target=/root/.cache mkdir /site && chown 10001:10001 /site
 COPY --from=browser /build/dist /release
 USER 10001:10001
 CMD ["cp", "-R", "/release/.", "/site/"]
@@ -17,7 +17,7 @@ CMD ["cp", "-R", "/release/.", "/site/"]
 FROM rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 AS object-storage
 
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS storage
-RUN mkdir -p /data/spacefit-dev && chown -R 10001:10001 /data
+RUN --mount=type=tmpfs,target=/root/.cache mkdir -p /data/spacefit-dev && chown -R 10001:10001 /data
 COPY --from=object-storage /usr/local/bin/rclone /usr/local/bin/rclone
 USER 10001:10001
 ENTRYPOINT ["/bin/sh", "-ec", "export RCLONE_AUTH_KEY=$(cat /run/secrets/access) && exec rclone serve s3 /data --addr :9000 --config /dev/null --log-level ERROR"]
