@@ -7,13 +7,25 @@ from recognition.network import Weights
 from spacefit.adapters.s3 import S3Store
 from spacefit.domain.search import Scope
 from spacefit.repository.db import Database, migrate
+from tests.support import FACTOR_TIME, failure_annotation, isolated
 from training.train import train
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.failed and os.getenv("GITHUB_ACTIONS") == "true":
+        message = failure_annotation(report.location, report.when)
+        if message:
+            print("\n" + message, flush=True)
+
+
+@pytest.fixture
+def factor_clock(monkeypatch):
+    monkeypatch.setattr("spacefit.service.access.time", lambda: FACTOR_TIME)
+    monkeypatch.setattr("spacefit.service.team.time", lambda: FACTOR_TIME)
 
 
 @pytest.fixture
 def schema():
-    from tests.support import isolated
-
     dsn = os.getenv("SPACEFIT_TEST_DSN")
     if not dsn:
         pytest.skip("Требуется SPACEFIT_TEST_DSN для выделенной базы")
@@ -136,7 +148,7 @@ def local_server():
 
 
 @pytest.fixture
-def operator(request, monkeypatch):
+def operator(request, monkeypatch, factor_clock):
     import json
     from secrets import token_urlsafe
 
@@ -165,7 +177,7 @@ def operator(request, monkeypatch):
     with db.transaction() as conn:
         grant(conn, "north", email, "admin")
     assert client.get("/api/v1/admin").status_code == 403
-    code = pyotp.TOTP(key).now()
+    code = pyotp.TOTP(key).at(FACTOR_TIME)
     assert client.post("/api/v1/auth/factor", json={"code": code}).status_code == 204
     assert client.post("/api/v1/auth/factor", json={"code": code}).status_code == 403
     return client, db, settings

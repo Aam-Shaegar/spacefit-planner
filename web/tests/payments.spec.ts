@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test"
-import { server } from "./server"
+import { reloadBeforeProgress, server } from "./server"
 
 test("Пакет сравнений. Платёж, двойная квитанция и однократное списание", async ({ page }, report) => {
   test.skip(!process.env.SPACEFIT_TEST_DSN, "Требуется PostgreSQL")
@@ -58,7 +58,9 @@ test("Пакет сравнений. Платёж, двойная квитанц
     await projects.getByText("Планы", { exact: true }).click()
     await projects.getByLabel(/Комната из PDF/).check()
     await projects.getByText("Сравнить выбранные").click()
-    await page.getByText("Использовать сравнение").click()
+    const submitted = await reloadBeforeProgress(page, () =>
+      page.getByText("Использовать сравнение").click(),
+    )
     await expect(page.locator(".studio h1")).toHaveText("Комната из PDF")
     await expect(page.locator(".metrics")).toContainText("90 см")
     await account()
@@ -66,6 +68,7 @@ test("Пакет сравнений. Платёж, двойная квитанц
     await profile.getByText("Операции с пакетом").click()
     await expect(profile).toContainText("Сравнение планов")
     await expect(profile).toContainText("Покупка пакета")
+    expect(submitted).toEqual(["/api/v1/searches"])
     expect(errors).toEqual([])
   } finally {
     await app.close()

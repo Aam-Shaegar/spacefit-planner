@@ -104,6 +104,7 @@ export type Progress = {
   state: "pending" | "running" | "complete" | "cancelled" | "failed"
   total: number
   query: {
+    furnitureRevision: string
     route: Route
     planRevisions: string[]
     city: string | null
@@ -182,6 +183,62 @@ export function draftOf(furniture: Furniture, site?: Site | null, embedded = fal
     filters: { city: embedded ? "" : (site?.city ?? ""), maxPrice: null, rooms: null },
     planIds: [],
   }
+}
+type SavedDraft = { next: Draft; at: number; layout?: string }
+
+export function readDraft(raw: string): SavedDraft | null {
+  try {
+    const saved: SavedDraft = JSON.parse(raw)
+    const { furniture, route, preferences, filters, planIds } = saved.next
+    const age = Date.now() - saved.at
+    if (
+      !Number.isSafeInteger(saved.at) ||
+      age < 0 ||
+      age >= 86400000 ||
+      (saved.layout !== undefined && typeof saved.layout !== "string") ||
+      typeof furniture.id !== "string" ||
+      !Array.isArray(furniture.items) ||
+      !furniture.items.every(validItem) ||
+      typeof route.from !== "string" ||
+      typeof route.to !== "string" ||
+      !Number.isSafeInteger(route.widthMm) ||
+      !Object.values(preferences).every(Number.isFinite) ||
+      !Object.keys(weights).every((key) => Object.hasOwn(preferences, key)) ||
+      typeof filters.city !== "string" ||
+      !(filters.rooms === null || Number.isSafeInteger(filters.rooms)) ||
+      !(filters.maxPrice === null || Number.isFinite(filters.maxPrice)) ||
+      !Array.isArray(planIds) ||
+      !planIds.every((id) => typeof id === "string")
+    )
+      return null
+    return saved
+  } catch {
+    return null
+  }
+}
+
+function validItem(item: Item) {
+  const { id, kind, name, widthMm, depthMm, frontMm, marginMm, rotations, allowedRooms, fixed } = item
+  return (
+    typeof id === "string" &&
+    typeof name === "string" &&
+    ["sofa", "desk", "bed", "closet", "table", "other"].includes(kind) &&
+    [widthMm, depthMm, frontMm, marginMm].every(Number.isFinite) &&
+    Array.isArray(rotations) &&
+    rotations.every((angle) => [0, 90, 180, 270].includes(angle)) &&
+    Array.isArray(allowedRooms) &&
+    allowedRooms.every((room) => typeof room === "string") &&
+    (fixed === null ||
+      (typeof fixed.roomId === "string" && [fixed.x, fixed.y, fixed.angle].every(Number.isFinite)))
+  )
+}
+
+export function draftFromSearch(furniture: Furniture, query: Progress["query"]): Draft {
+  const { preferences, city, rooms, maxPrice, planRevisions, route } = query
+  const draft = draftOf(furniture)
+  for (const entry of preferences)
+    draft.preferences = { ...draft.preferences, [entry.goal]: entry.weight }
+  return { ...draft, route, filters: { city: city || "", rooms, maxPrice }, planIds: planRevisions }
 }
 export function rectangle(x: number, y: number, w: number, h: number): Point[] {
   return [

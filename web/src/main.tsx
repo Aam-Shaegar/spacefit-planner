@@ -28,6 +28,8 @@ import {
 import { api, download, message, pause, waitJob, RequestError } from "./api"
 import {
   draftOf,
+  draftFromSearch,
+  readDraft,
   uuid,
   type Draft,
   type Unit,
@@ -77,6 +79,7 @@ const paymentReturn = !embedded && sessionParams.has("payment")
 const loginToken = embedded ? null : sessionParams.get("login")
 const sessionUrl = "/session" + (org ? "?organization=" + encodeURIComponent(org) : "")
 const keyFor = (id: string) => "spacefit-draft-" + id
+const viewKey = (id: string) => "spacefit-view-" + id
 const writable = () => window.navigator.onLine
 
 function App() {
@@ -105,6 +108,7 @@ function App() {
   const [news, notify] = useState("")
   const [page, setPage] = useState<Page>("plan")
   const current = useRef(0)
+  const selection = useRef(0)
   const controller = useRef<AbortController | null>(null)
   const cache = useRef<Record<string, Snapshot>>({})
   const projectRef = useRef("")
@@ -199,28 +203,38 @@ function App() {
     space: string,
     seq: number,
     signal: AbortSignal,
-    preferred?: string,
+    resume?: Progress,
   ) {
     const until = Date.now() + 180000
-    let choice = preferred
+    let choice: string | undefined
     const loaded = new Set<string>()
     while (seq === current.current) {
       if (Date.now() > until)
         throw new Error("Поиск продолжается. Результаты появятся в истории проекта.")
-      const state = await api<Progress>("/searches/" + id, "GET", undefined, space, undefined, signal)
+      const state =
+        resume ?? (await api<Progress>("/searches/" + id, "GET", undefined, space, undefined, signal))
+      resume = undefined
       if (seq !== current.current) return
-      setProgress(state)
       if (state.state === "failed" || state.state === "cancelled") {
         attempt.current = null
+        tabStore.removeItem(viewKey(space))
+        setProgress(state)
         throw new Error("Расчёт прерван. Повторите поиск.")
       }
-      if (!choice && state.results.length) {
+      const first = !choice && state.results.length > 0
+      if (first)
         choice = (state.results.find((r) => r.status === "verified") || state.results[0]).layoutId
+      if (state.state === "complete" && tabStore.getItem(viewKey(space)) === "search:" + id) {
+        if (choice) tabStore.setItem(viewKey(space), choice)
+        else if (!state.query.city && state.query.rooms === null && !state.query.maxPrice)
+          tabStore.removeItem(viewKey(space))
+      }
+      setProgress(state)
+      if (first && choice) {
         const view = await load(choice, space, true)
         if (seq !== current.current) return
         loaded.add(choice)
-        setActive(view)
-        tabStore.setItem("spacefit-view-" + space, view.id)
+        setActive((last) => (last?.searchId === id ? last : view))
       }
       const previews = state.results.slice(0, 12).filter((r) => !loaded.has(r.layoutId))
       for (const row of previews) loaded.add(row.layoutId)
@@ -324,6 +338,7 @@ function App() {
       setDirty(false)
       setPast([])
       setFuture([])
+      tabStore.setItem(viewKey(space), "search:" + job.id)
       draftStore.removeItem(keyFor(space))
       await collect(job.id, space, seq, abort.signal)
       if (seq === current.current) attempt.current = null
@@ -346,27 +361,19 @@ function App() {
     }
   }
   async function readView(id: string, space = project) {
+    const seq = current.current
     const view = await load(id, space, true)
-    if (projectRef.current !== space) return
+    if (projectRef.current !== space || seq !== current.current) return
     const group = await api<Progress>("/searches/" + view.searchId, "GET", undefined, space)
-    if (projectRef.current !== space) return
-    const { preferences, city, rooms, maxPrice, planRevisions } = group.query
-    const initial = draftOf(view.furniture)
-    for (const entry of preferences)
-      initial.preferences = { ...initial.preferences, [entry.goal]: entry.weight }
+    if (projectRef.current !== space || seq !== current.current) return
     setActive(view)
     setPage("plan")
-    setDraft({
-      ...initial,
-      route: view.route,
-      filters: { city: city || "", rooms, maxPrice },
-      planIds: planRevisions,
-    })
+    setDraft({ ...draftFromSearch(view.furniture, group.query), route: view.route })
     setPast([])
     setFuture([])
     setDirty(false)
     setSelected("")
-    tabStore.setItem("spacefit-view-" + space, id)
+    tabStore.setItem(viewKey(space), id)
     setProgress(group)
     await Promise.all(group.results.slice(0, 12).map((row) => load(row.layoutId, space)))
   }
@@ -377,7 +384,7 @@ function App() {
     setBusy(true)
     try {
       await readView(id)
-      draftStore.removeItem(keyFor(project))
+      if (seq === current.current) draftStore.removeItem(keyFor(project))
     } catch (e) {
       showError(e)
     } finally {
@@ -386,14 +393,16 @@ function App() {
   }
   async function choose(id: string) {
     const seq = current.current
+    const selected = ++selection.current
     try {
       const view = await load(id, project, true)
-      if (seq !== current.current || project !== projectRef.current) return
+      if (seq !== current.current || selected !== selection.current || project !== projectRef.current)
+        return
       setActive(view)
       setPage("plan")
-      tabStore.setItem("spacefit-view-" + project, id)
+      tabStore.setItem(viewKey(project), id)
     } catch (e) {
-      showError(e)
+      if (seq === current.current && selected === selection.current) showError(e)
     }
   }
   async function compareWith(id: string) {
@@ -404,8 +413,42 @@ function App() {
       showError(e)
     }
   }
+  async function restoreSearch(id: string, space: string, work: Workspace, seq: number) {
+    const abort = new AbortController()
+    controller.current = abort
+    setBusy(true)
+    try {
+      const group = await api<Progress>(
+        "/searches/" + id,
+        "GET",
+        undefined,
+        space,
+        undefined,
+        abort.signal,
+      )
+      if (seq !== current.current) return true
+      const furniture = work.furniture.find((item) => item.id === group.query.furnitureRevision)
+      if (!furniture || group.state === "failed" || group.state === "cancelled") {
+        tabStore.removeItem(viewKey(space))
+        return false
+      }
+      setDraft(draftFromSearch(furniture, group.query))
+      setDirty(false)
+      await collect(id, space, seq, abort.signal, group)
+      return true
+    } catch (e) {
+      if (abort.signal.aborted || seq !== current.current) return true
+      if (e instanceof RequestError && [403, 404, 410].includes(e.status)) {
+        tabStore.removeItem(viewKey(space))
+        return false
+      }
+      throw e
+    } finally {
+      if (seq === current.current) setBusy(false)
+    }
+  }
   async function bootstrap(requested?: string) {
-    current.current++
+    const seq = ++current.current
     controller.current?.abort()
     setError("")
     setBusy(false)
@@ -428,6 +471,7 @@ function App() {
       await api("/projects", "POST", { name: "Мой проект" })
       user = await api<Session>(sessionUrl, "POST")
     }
+    if (seq !== current.current) return
     setInfo(user)
     if (user.staffInvited && !info) open("account")
     if (paymentReturn && !info) {
@@ -449,17 +493,14 @@ function App() {
     setPast([])
     setFuture([])
     const work = await api<Workspace>("/workspace", "GET", undefined, projectId)
+    if (seq !== current.current) return
     setWorkspace(work)
     const restored = draftStore.getItem(keyFor(projectId))
-    let local: { next: Draft; at: number; layout?: string } | null = null
-    if (restored) {
-      try {
-        local = JSON.parse(restored)
-      } catch {
-        draftStore.removeItem(keyFor(projectId))
-      }
-    }
-    const viewId = local?.layout || tabStore.getItem("spacefit-view-" + projectId)
+    const local = restored ? readDraft(restored) : null
+    if (!local && restored) draftStore.removeItem(keyFor(projectId))
+    const viewId = local?.layout || tabStore.getItem(viewKey(projectId))
+    const searchId = viewId?.match(/^search:([a-zA-Z0-9_-]{1,80})$/)?.[1]
+    if (!local && searchId && (await restoreSearch(searchId, projectId, work, seq))) return
     const recent =
       work.layouts.find((l) => l.id === viewId) ||
       work.layouts.find((l) => l.searchId === work.layouts[0]?.searchId && l.status === "verified") ||
@@ -470,14 +511,12 @@ function App() {
       setDraft(start)
       setDirty(false)
     }
-    if (local && Date.now() - local.at < 86400000) {
+    if (seq !== current.current) return
+    if (local) {
       setDraft(local.next)
       setDirty(true)
       notify("Черновик восстановлен на этом устройстве")
-    } else {
-      if (restored) draftStore.removeItem(keyFor(projectId))
-      if (!recent) await run(start, projectId, user, false, true)
-    }
+    } else if (!recent) await run(start, projectId, user, false, true)
   }
   useEffect(() => {
     void bootstrap().catch(showError)
@@ -533,6 +572,8 @@ function App() {
     setBusy(true)
     try {
       const latest = await api<Session>("/identity")
+      if (seq !== current.current) return
+      tabStore.setItem(viewKey(project), "search:" + id)
       setInfo(latest)
       await collect(id, project, seq, abort.signal)
     } catch (e) {

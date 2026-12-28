@@ -153,6 +153,19 @@ def test_mail_login_and_viewer_role(mailbox, live):
     assert store.allow("actor", 1, 60) and not store.allow("actor", 1, 60)
 
 
+def test_factor_interval_boundary():
+    from base64 import b32encode
+
+    from spacefit.adapters.mail import TotpVerifier
+
+    seed = b32encode(b"spacefit-test-only!!").decode()
+    factor = TotpVerifier({"north/example": seed})
+    code = pyotp.TOTP(seed).at(300)
+    assert factor.verify("north", "example", code, 329)
+    assert not factor.verify("north", "example", code, 330)
+    assert factor.verify("north", "example", pyotp.TOTP(seed).at(330), 330)
+
+
 def test_second_factor_single_use(db):
     from spacefit.adapters.mail import TotpVerifier
     from spacefit.service.errors import Forbidden

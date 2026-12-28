@@ -21,6 +21,22 @@ from tests.contracts import (
 )
 
 
+def test_annotations_include_only_test_location_and_phase():
+    from tests.support import failure_annotation
+
+    path = "tests/test_contracts.py"
+    assert failure_annotation((path, 4, "test_reply[private value]"), "call") == (
+        "::error file=tests/test_contracts.py,line=5::pytest call test_reply"
+    )
+    assert failure_annotation((path, 0, "TestApi.test_reply"), "setup") == (
+        "::error file=tests/test_contracts.py,line=1::pytest setup test_reply"
+    )
+    assert failure_annotation((path, None, "test_reply"), "call") is None
+    assert failure_annotation((path, 1, "test_reply\nextra"), "call") is None
+    assert failure_annotation(("/tmp/test_reply.py", 1, "test_reply"), "call") is None
+    assert failure_annotation((path, 1, "test_reply"), "unexpected") is None
+
+
 def test_published_contracts_and_examples():
     assert verify_schemas() > 0
     assert verify_examples() > 0

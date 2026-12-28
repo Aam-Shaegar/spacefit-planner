@@ -3,6 +3,33 @@ import { createInterface } from "node:readline"
 import { once } from "node:events"
 import type { Page } from "@playwright/test"
 
+export async function reloadBeforeProgress(page: Page, submit: () => Promise<void>) {
+  const submitted: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/(searches|comparisons\/quote)$/.test(request.url()))
+      submitted.push(new URL(request.url()).pathname)
+  })
+  let release!: () => void
+  const paused = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    "**/api/v1/searches/*",
+    async (route) => {
+      await paused
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  try {
+    await Promise.all([page.waitForRequest("**/api/v1/searches/*"), submit()])
+    await page.reload({ waitUntil: "domcontentloaded" })
+  } finally {
+    release()
+  }
+  return submitted
+}
+
 export async function server(withModels: boolean | "storage" = false, empty = false) {
   const child = spawn(
     "python",

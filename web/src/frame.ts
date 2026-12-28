@@ -63,17 +63,38 @@ export async function frameSession() {
 }
 
 function storage(kind: "sessionStorage" | "localStorage") {
-  const temporary = new Map<string, string>()
-  const memory = {
-    getItem: (key: string) => temporary.get(key) ?? null,
-    setItem: (key: string, value: string) => temporary.set(key, value),
-    removeItem: (key: string) => temporary.delete(key),
-  }
-  if (embedded) return memory
-  try {
-    return window[kind]
-  } catch {
-    return memory
+  const temporary = new Map<string, string | null>()
+  return {
+    getItem(key: string) {
+      if (embedded || temporary.has(key)) return temporary.get(key) ?? null
+      try {
+        return window[kind].getItem(key)
+      } catch {
+        return null
+      }
+    },
+    setItem(key: string, value: string) {
+      if (embedded) {
+        temporary.set(key, value)
+        return
+      }
+      try {
+        window[kind].setItem(key, value)
+        temporary.delete(key)
+      } catch (error) {
+        temporary.set(key, value)
+        if (kind === "localStorage") throw error
+      }
+    },
+    removeItem(key: string) {
+      temporary.delete(key)
+      if (embedded) return
+      try {
+        window[kind].removeItem(key)
+      } catch {
+        temporary.set(key, null)
+      }
+    },
   }
 }
 export const tabStore = storage("sessionStorage")

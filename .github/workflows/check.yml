@@ -29,6 +29,8 @@ jobs:
         options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 4s --health-retries 15
     env:
       SPACEFIT_TEST_DSN: host=127.0.0.1 user=postgres dbname=spacefit_test
+      OPENBLAS_NUM_THREADS: '1'
+      VECLIB_MAXIMUM_THREADS: '1'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

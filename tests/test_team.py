@@ -8,6 +8,7 @@ import pyotp
 import pytest
 from cryptography.fernet import Fernet
 
+from tests.support import FACTOR_TIME
 from tests.test_enrollment_code import decode
 
 pytestmark = pytest.mark.integration
@@ -50,8 +51,8 @@ def enroll(user, ticket):
     return setup
 
 
-def proof(setup):
-    return {"id": setup["id"], "code": pyotp.TOTP(setup["seed"]).now()}
+def proof(setup, timestamp=FACTOR_TIME):
+    return {"id": setup["id"], "code": pyotp.TOTP(setup["seed"]).at(timestamp)}
 
 
 def test_team_disabled_without_key(operator):
@@ -60,7 +61,7 @@ def test_team_disabled_without_key(operator):
     assert admin.post(INVITES, json={"email": EMAIL, "role": "sales"}).status_code == 503
 
 
-def test_team_issue_verify_and_revoke(team):
+def test_team_issue_verify_and_revoke(team, monkeypatch):
     admin, db, settings, mailbox = team
     ticket = invite(admin)
     listing = admin.get(INVITES).raise_for_status()
@@ -93,14 +94,14 @@ def test_team_issue_verify_and_revoke(team):
                 (profile["actor"],),
             ).fetchone()
             assert setup["seed"].encode() not in saved["factor_cipher"]
-            assert saved["last_factor"] <= int(time()) // 30
-            conn.execute(
-                "UPDATE org_roles SET last_factor=NULL WHERE actor=%s", (profile["actor"],)
-            )
+            assert saved["last_factor"] == FACTOR_TIME // 30
         with login(settings, mailbox) as (again, info):
             assert not info["elevated"] and not info["staffInvited"]
             assert again.get(API + "/sales").status_code == 403
-            otp = {"code": proof(setup)["code"]}
+            assert again.post(FACTOR, json={"code": body["code"]}).status_code == 403
+            later = FACTOR_TIME + 30
+            monkeypatch.setattr("spacefit.service.access.time", lambda: later)
+            otp = {"code": proof(setup, later)["code"]}
             assert again.post(FACTOR, json=otp).status_code == 204
             assert again.post(FACTOR, json=otp).status_code == 403
             admin.put(API + "/admin/access", json={"email": EMAIL, "role": None}).raise_for_status()
@@ -128,7 +129,7 @@ def test_invitation_belongs_to_mail_and_setup_session(team):
         assert user.post(SESSION).json()["role"] is None
 
 
-def test_first_invite_is_replaceable_until_first_admin(monkeypatch, request, mailbox):
+def test_first_invite_is_replaceable_until_first_admin(monkeypatch, request, mailbox, factor_clock):
     from spacefit.repository.team import PgTeam
     from spacefit.service.errors import Conflict
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
+import { reloadBeforeProgress } from "./server"
 
 const origin = process.env.SPACEFIT_ORIGIN || "http://127.0.0.1:51880"
 async function ready(page: Page) {
@@ -66,6 +67,135 @@ test("Ответ потерян после принятия запроса. По
   await page.reload()
   await expect(page.locator(".location")).toContainText("Москва · до 7,99 млн ₽ · Студия")
   await expect(page.getByRole("switch", { name: "Столы ближе к окну" })).not.toBeChecked()
+})
+test("Обновление страницы между получением списка и загрузкой чертежа сохраняет фильтры", async ({
+  page,
+}) => {
+  await ready(page)
+  let release!: () => void
+  const paused = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const details = page.waitForRequest("**/api/v1/layouts/*")
+  await page.route(
+    "**/api/v1/layouts/*",
+    async (route) => {
+      await paused
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  try {
+    await page.getByLabel("Фильтры квартир").click()
+    await page.getByLabel("Город").fill("Москва")
+    await page.getByLabel("Бюджет до").fill("7990000")
+    await page.getByText("Применить фильтры").click()
+    await details
+    await expect(page.locator(".results .count")).toHaveText("1")
+    await page.reload({ waitUntil: "domcontentloaded" })
+  } finally {
+    release()
+  }
+  await expect(page.locator(".location")).toContainText("Москва · до 7,99 млн ₽")
+  await expect(page.locator(".results .count")).toHaveText("1")
+  await expect(page.locator(".studio .metrics")).toContainText("90 см")
+})
+
+test("Ожидание расчёта продолжается без повторной отправки поиска после обновления", async ({
+  page,
+}) => {
+  await ready(page)
+  await page.getByLabel("Фильтры квартир").click()
+  await page.getByLabel("Город").fill("Москва")
+  await page.getByLabel("Комнаты").selectOption("0")
+  await page.getByLabel("Бюджет до").fill("7990000")
+  const submitted = await reloadBeforeProgress(page, () => page.getByText("Применить фильтры").click())
+  await expect(page.locator(".location")).toContainText("Москва · до 7,99 млн ₽ · Студия")
+  await expect(page.locator(".results .count")).toHaveText("1")
+  await expect(page.locator(".studio .metrics")).toContainText("90 см")
+  expect(submitted).toEqual(["/api/v1/searches"])
+})
+
+test("Заполненное хранилище вкладки не блокирует подбор", async ({ page }) => {
+  await page.addInitScript(() => {
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage) throw new DOMException("Недостаточно места", "QuotaExceededError")
+      save.call(this, key, value)
+    }
+  })
+  await ready(page)
+  await expect(page.locator(".studio .metrics")).toContainText("90 см")
+  await expect(page.getByRole("alert")).toHaveCount(0)
+})
+
+test("Повреждённый черновик не скрывает сохранённый результат", async ({ page }) => {
+  await ready(page)
+  await page.getByRole("switch", { name: "Столы ближе к окну" }).click()
+  const key = await page.evaluate(() => {
+    const draft = Object.keys(localStorage).find((key) => key.startsWith("spacefit-draft-"))
+    if (!draft) throw Error("Нет черновика для проверки")
+    localStorage.setItem(draft, JSON.stringify({ at: Date.now(), next: { furniture: {} } }))
+    return draft
+  })
+  await page.reload()
+  await expect(page.locator(".studio .metrics")).toContainText("90 см")
+  expect(await page.evaluate((name) => localStorage.getItem(name), key)).toBeNull()
+})
+
+test("Поздний ответ по первой из двух выбранных карточек не меняет последний выбор", async ({
+  page,
+}) => {
+  await ready(page)
+  let release!: () => void
+  const paused = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(
+    "**/api/v1/layouts/*",
+    async (route) => {
+      await paused
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  const cards = page.locator(".card-main")
+  const last = cards.first()
+  const delayed = cards.nth(1)
+  const request = page.waitForRequest("**/api/v1/layouts/*")
+  try {
+    await Promise.all([request, delayed.click()])
+    await Promise.all([page.waitForResponse("**/api/v1/layouts/*"), last.click()])
+  } finally {
+    release()
+  }
+  const response = await (await request).response()
+  await response?.finished()
+  await page.reload()
+  await expect(last).toHaveAttribute("aria-pressed", "true")
+})
+
+test("Пустая выдача сохраняется до сброса фильтров без нового поиска при обновлении", async ({
+  page,
+}) => {
+  await ready(page)
+  await page.getByLabel("Фильтры квартир").click()
+  await page.getByLabel("Город").fill("Несуществующий город")
+  await page.getByText("Применить фильтры").click()
+  const clear = page.getByRole("button", { name: "Сбросить фильтры" })
+  await expect(clear).toBeVisible()
+  const submitted: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/searches")) submitted.push(request.url())
+  })
+  await page.reload()
+  await expect(page.locator(".location")).toContainText("Несуществующий город")
+  await expect(clear).toBeVisible()
+  expect(submitted).toHaveLength(0)
+  await clear.click()
+  await expect(page.locator(".studio .metrics")).toContainText("90 см")
+  await expect(clear).toHaveCount(0)
+  expect(submitted).toHaveLength(1)
 })
 test("Скачивание закрытого PDF, просмотр и отзыв ссылки", async ({ page, browser }) => {
   await ready(page)

@@ -233,6 +233,8 @@ def server_checks(root: Path) -> None:
             "SPACEFIT_S3_BUCKET": "spacefit-test",
             "SPACEFIT_TEST_DSN": dsn,
         }
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            env["GITHUB_ACTIONS"] = "true"
         subprocess.run([sys.executable, "-m", "pytest", "-q", "--tb=short"], env=env, check=True)
 
 
