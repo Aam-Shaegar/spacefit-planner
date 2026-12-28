@@ -1,0 +1,133 @@
+.launch {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.launch-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.launch-heading > div {
+  flex: 1 1 320px;
+}
+.launch-heading h3 {
+  margin: 4px 0 7px;
+  font-size: 23px;
+  letter-spacing: -0.7px;
+}
+.launch-heading span {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.launch p,
+.launch small {
+  display: block;
+  line-height: 1.55;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.launch-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.launch-columns section {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  padding: 20px;
+  border-radius: 17px;
+  min-width: 0;
+}
+.launch-columns h4 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 16px;
+  font-size: 16px;
+}
+.launch-columns h4 span {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: var(--pale);
+  white-space: nowrap;
+}
+.launch-columns label {
+  padding: 14px 0;
+  display: flex;
+  gap: 3px;
+  border-top: 1px solid var(--line);
+  line-height: 1.4;
+  font-size: 14px;
+  min-width: 0;
+}
+.launch-duty {
+  flex-direction: column;
+}
+.launch-duty select {
+  margin-top: 5px;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.launch-columns .launch-mark {
+  flex-direction: row;
+  align-items: start;
+  gap: 11px;
+  cursor: pointer;
+}
+.launch-mark input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.launch-mark:has(:disabled) {
+  cursor: default;
+}
+.launch-mark:has(:disabled) strong {
+  color: var(--muted);
+}
+.launch-mark b {
+  display: block;
+  color: #9b470c;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.launch-columns section > p {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.launch-columns .link {
+  margin: 8px 0 0;
+  align-self: start;
+  padding-left: 0;
+}
+@media (max-width: 970px) {
+  .launch-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .launch-columns section {
+    padding: 16px;
+  }
+}
+@media (max-width: 410px) {
+  .launch-columns section {
+    padding: 13px;
+  }
+  .launch-columns h4 {
+    font-size: 15px;
+    gap: 6px;
+  }
+}

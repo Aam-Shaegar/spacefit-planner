@@ -144,6 +144,9 @@ export function CompanyStart({
         <button className="link" onClick={() => go("Состояние")}>
           Диагностика
         </button>
+        <button className="link" onClick={() => go("Запуск")}>
+          Проверка запуска
+        </button>
       </div>
     </div>
   )

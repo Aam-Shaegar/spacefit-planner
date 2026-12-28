@@ -137,7 +137,7 @@ def application(db: Database, settings: Settings) -> FastAPI:
             email=bool(mail.host),
             inbox_ready=leads.inbox_ready,
             recognition=bool(runtime.baseline),
-            development=runtime.development,
+            environment=settings.environment,
             origin=settings.origin,
         ),
         handoffs=PgHandoffs(db),

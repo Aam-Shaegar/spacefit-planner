@@ -54,6 +54,8 @@ def inventory(conn: Connection) -> Inventory:
         tracked = (*tracked, "visit_notices")
     if any(change["file"] == "019_inference.sql" for change in changes):
         tracked = (*tracked, "model_registry")
+    if any(change["file"] == "020_launch.sql" for change in changes):
+        tracked = (*tracked, "launch_reviews")
     for table in tracked:
         item = conn.execute(
             sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(table))
@@ -193,6 +195,9 @@ class PgRecovery:
                 )
             if not keep_shares:
                 conn.execute("UPDATE shares SET revoked_at=now() WHERE revoked_at IS NULL")
+            if "020_launch.sql" in state.changes:
+                conn.execute("""UPDATE launch_reviews SET stock=false,visits=false,recovery=false,
+                    disputes=false,version=version+1,updated_at=now()""")
             if "017_notices.sql" in state.changes:
                 conn.execute("""UPDATE visit_notices SET state='skipped',lease=NULL,changed_at=now()
                     WHERE state IN ('pending','sending')""")

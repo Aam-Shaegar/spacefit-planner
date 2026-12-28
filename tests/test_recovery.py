@@ -185,6 +185,11 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
         with closing(Database(dsn)) as db, db.transaction() as conn:
             seed(db, 1)
             conn.execute(
+                """INSERT INTO launch_reviews(org,version,environment,settings_version,catalog_revision,
+                stock_version,stock,visits,recovery,disputes)
+                VALUES('north',1,'production',0,'north-42',0,true,true,true,true)"""
+            )
+            conn.execute(
                 """INSERT INTO handoffs(org,id,actor,kind,revision)
                 VALUES('north','pending','fixture','suspend','north-42')"""
             )
@@ -226,6 +231,10 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
                 "SELECT body FROM plan_revisions WHERE org='north' AND id='p17-4'"
             ).fetchone()
             assert version["body"]["id"] == "p17-4"
+            assert snapshot.counts["launch_reviews"] == 1
+            assert conn.execute(
+                "SELECT version,stock OR visits OR recovery OR disputes AS checked FROM launch_reviews WHERE org='north'"
+            ).fetchone() == {"version": 2, "checked": False}
             assert snapshot.counts["visit_notices"] == 2
             assert (
                 conn.execute(

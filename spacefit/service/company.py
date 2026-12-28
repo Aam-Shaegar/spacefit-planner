@@ -5,12 +5,16 @@ from typing import Protocol
 
 from spacefit.domain.catalog import Organization
 from spacefit.domain.company import Appearance, ChangeSettings, CompanyState, Configuration, Setup
+from spacefit.domain.launch import LaunchChange, LaunchStatus
 from spacefit.domain.search import Scope
 from spacefit.service.errors import BadInput
 from spacefit.service.partners import Profiles
 
 
 class CompanyStore(Protocol):
+    def launch(
+        self, scope: Scope, environment: str, change: LaunchChange | None = None
+    ) -> LaunchStatus: ...
     def state(self, scope: Scope) -> CompanyState: ...
     def previous(self, scope: Scope, version: int) -> Configuration: ...
     def save(self, scope: Scope, change: ChangeSettings, image: bytes | None) -> CompanyState: ...
@@ -33,7 +37,7 @@ class CompanyService:
         email: bool,
         inbox_ready: bool,
         recognition: bool,
-        development: bool,
+        environment: str,
         origin: str,
     ):
         self.repo = repo
@@ -44,8 +48,11 @@ class CompanyService:
         self.email = email
         self.inbox_ready = inbox_ready
         self.recognition = recognition
-        self.development = development
+        self.environment = environment
         self.origin = origin
+
+    def launch(self, scope: Scope, change: LaunchChange | None = None) -> LaunchStatus:
+        return self.repo.launch(scope, self.environment, change)
 
     def report(self, scope: Scope, state: CompanyState | None = None) -> Setup:
         current = state or self.repo.state(scope)
@@ -57,7 +64,7 @@ class CompanyService:
             email=self.email,
             inbox_ready=self.inbox_ready,
             recognition=self.recognition,
-            development=self.development,
+            development=self.environment == "development",
         )
 
     def logo_bytes(self, value: str) -> bytes:
@@ -95,7 +102,9 @@ class CompanyService:
                 raise BadInput(
                     "booking", "Для приёма заявок нужны SMTP и ключ подтверждения адреса"
                 )
-        if not self.development and any(not o.startswith("https://") for o in org.domains):
+        if self.environment != "development" and any(
+            not o.startswith("https://") for o in org.domains
+        ):
             raise BadInput("domains", "В рабочем контуре виджет требует HTTPS")
         if self.origin in org.domains:
             raise BadInput("domains", "Выберите отдельный сайт для встраивания")

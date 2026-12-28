@@ -63,6 +63,10 @@ def finish_batch(conn: Connection, job: Job, result: dict) -> None:
     audit(conn, job.scope, "import.complete", job.id)
 
 
+def revise_stock(conn: Connection, org: str) -> None:
+    conn.execute("UPDATE organizations SET stock_version=stock_version+1 WHERE id=%s", (org,))
+
+
 def lock_org(conn: Connection, scope: Scope) -> None:
     conn.execute("SELECT id FROM organizations WHERE id=%s FOR UPDATE", (scope.org,))
     staff(conn, scope)
@@ -259,6 +263,8 @@ class PgStock:
                         outcome,
                     ),
                 )
+            if changed:
+                revise_stock(conn, scope.org)
             result = Applied(applied=changed, ignored=late, errors=tuple(errors))
             if job:
                 finish_batch(conn, job, result.model_dump(mode="json", by_alias=True))
@@ -336,10 +342,12 @@ class PgStock:
                 if unit["status"] == "available" or unit["event_at"] >= snapshot.as_of
             }
             unknown = sorted(set(identifiers) - seen)
-            conn.execute(
+            refreshed = conn.execute(
                 """UPDATE units SET event_at=%s,received_at=now() WHERE org=%s AND source=%s AND event_at<%s AND id=ANY(%s) AND status='available'""",
                 (snapshot.as_of, scope.org, snapshot.source, snapshot.as_of, identifiers),
             )
+            if missing or refreshed.rowcount:
+                revise_stock(conn, scope.org)
             differences = sorted(entry["id"] for entry in missing) + unknown
             if differences:
                 conn.execute(

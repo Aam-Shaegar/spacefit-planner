@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Response
 
 from spacefit.domain.company import Appearance, ChangeSettings, Configuration, Setup
+from spacefit.domain.launch import LaunchChange, LaunchStatus
 from spacefit.domain.model import Identifier
 from spacefit.domain.quality import Digest
 from spacefit.transport.catalog import Admin
@@ -12,6 +13,15 @@ from spacefit.transport.contract import binary_response
 
 def company_routes(s: Services) -> APIRouter:
     router = APIRouter(prefix="/api/v1")
+
+    @router.get("/admin/launch")
+    def launch(scope: Admin) -> LaunchStatus:
+        return s.company.launch(scope)
+
+    @router.put("/admin/launch")
+    def change_launch(change: LaunchChange, scope: Admin) -> LaunchStatus:
+        s.accounts.throttle("launch/" + scope.org + "/" + scope.actor, 30)
+        return s.company.launch(scope, change)
 
     @router.get("/admin/setup")
     def setup(scope: Admin) -> Setup:

@@ -17,6 +17,7 @@ import {
   Activity,
   Users,
   Settings2,
+  ClipboardCheck,
 } from "lucide-react"
 import { api } from "./api"
 import { Modal } from "./ui"
@@ -35,11 +36,13 @@ import { Provisioning, type Invites } from "./Provisioning"
 import { CatalogueImport, Inventory } from "./Inventory"
 
 import { CompanyEditor } from "./CompanyEditor"
+import { Launch, type LaunchStatus } from "./Launch"
 import { CompanyStart } from "./CompanyStart"
 import "./company.css"
 
 export type Tab =
   | "Обзор"
+  | "Запуск"
   | "Сотрудники"
   | "Виджет"
   | "Расходы"
@@ -54,6 +57,7 @@ export type Tab =
   | "Настройки"
 const icons = {
   Обзор: LayoutDashboard,
+  Запуск: ClipboardCheck,
   Планировки: Map,
   Квартиры: Building2,
   Импорт: FileInput,
@@ -75,7 +79,16 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
   const [setup, configure] = useState<Setup>()
   const [invites, listInvites] = useState<Invites>()
   const [reset, clear] = useState(0)
+  const [launch, inspect] = useState<LaunchStatus>()
   const dirty = useRef(false)
+  useEffect(() => {
+    const protect = (event: BeforeUnloadEvent) => {
+      if (dirty.current) event.preventDefault()
+    }
+    window.addEventListener("beforeunload", protect)
+    return () => window.removeEventListener("beforeunload", protect)
+  }, [dirty])
+
   const scroll = useRef<HTMLDivElement>(null)
   const navigation = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -97,10 +110,7 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
     return () => observer.disconnect()
   }, [tab])
   const leave = () => {
-    if (
-      dirty.current &&
-      !window.confirm("В настройках есть несохранённые изменения. Выйти без сохранения?")
-    )
+    if (dirty.current && !window.confirm("Есть несохранённые изменения. Выйти без сохранения?"))
       return false
     dirty.current = false
     return true
@@ -108,6 +118,10 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
   const go = (next: Tab) => {
     if (next === tab || busy || !leave()) return
     clearFeedback()
+    if (next === "Запуск") {
+      inspect(undefined)
+      void run(() => reload(true))
+    }
     select(next)
     scroll.current?.scrollTo(0, 0)
   }
@@ -116,12 +130,14 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
   const [publishing, publish] = useState<View>()
   const [stop, chooseStop] = useState<TypeInfo>()
   const [filter, search] = useState("")
-  const reload = async () => {
-    const [report, company, team] = await Promise.all([
+  const reload = async (includeLaunch = tab === "Запуск") => {
+    const [report, company, team, review] = await Promise.all([
       api<Board>("/admin"),
       admin ? api<Setup>("/admin/setup") : undefined,
       admin ? api<Invites>("/admin/staff-invites") : undefined,
+      admin && includeLaunch ? api<LaunchStatus>("/admin/launch") : undefined,
     ])
+    inspect(review)
     store(report)
     configure(company)
     listInvites(team)
@@ -163,7 +179,7 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
     })
   const tabs: Tab[] = ["Планировки", "Квартиры", "Импорт", "Ошибки", "Журнал"]
   if (admin) {
-    tabs.unshift("Обзор")
+    tabs.unshift("Обзор", "Запуск")
     tabs.push("Продажи", "Виджет", "Расходы", "Модели", "Состояние", "Сотрудники", "Настройки")
   }
   const list = data?.types.filter((t) =>
@@ -214,6 +230,23 @@ export function Catalog({ user, run, busy, feedback, update, close, clearFeedbac
                 {tab === "Обзор" && setup && (
                   <CompanyStart setup={setup} data={data} go={go} org={user.org} />
                 )}
+                {tab === "Запуск" &&
+                  launch &&
+                  setup &&
+                  (launch.context.catalogRevision === data.revision &&
+                  launch.context.settingsVersion === setup.version ? (
+                    <Launch
+                      key={launch.context.version + "-" + reset}
+                      status={launch}
+                      board={data}
+                      go={go}
+                      run={run}
+                      apply={apply}
+                      dirty={dirty}
+                    />
+                  ) : (
+                    <p role="alert">Настройки или каталог изменились. Обновите кабинет.</p>
+                  ))}
                 {tab === "Планировки" && (
                   <>
                     <div className="staff-stats">

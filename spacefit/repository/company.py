@@ -9,8 +9,10 @@ from spacefit.domain.company import (
     Configuration,
     Experience,
 )
+from spacefit.domain.launch import LaunchChange, LaunchStatus
 from spacefit.domain.search import Scope
 from spacefit.repository.db import Connection, Database, audit, json_value
+from spacefit.repository.launch import catalog_counts, launch_status, save_review
 from spacefit.repository.notices import withdraw_notices
 from spacefit.repository.staff import staff
 from spacefit.service.errors import BadInput, Conflict, Missing
@@ -141,19 +143,7 @@ def state_of(conn: Connection, org: str, current: Configuration) -> CompanyState
         FROM company_history WHERE org=%s ORDER BY version DESC LIMIT 20""",
         (org,),
     ).fetchall()
-    counts = conn.execute(
-        """SELECT count(DISTINCT h.type_id) FILTER(WHERE h.published_id IS NOT NULL) AS published,
-        count(*) FILTER(WHERE u.status='available' AND h.published_id IS NOT NULL) AS available,
-        count(DISTINCT c.id) AS complexes,
-        count(*) FILTER(WHERE u.status='available' AND h.published_id IS NOT NULL
-        AND u.event_at < now() - interval '24 hours') AS stale
-        FROM units u JOIN buildings b ON (b.org,b.id)=(u.org,u.building_id)
-        JOIN complexes c ON (c.org,c.id)=(b.org,b.complex_id)
-        JOIN plan_heads h ON h.org=u.org AND h.project='catalog' AND h.type_id=u.type_id
-        WHERE u.org=%s AND c.active""",
-        (org,),
-    ).fetchone()
-    assert counts
+    counts = catalog_counts(conn, org)
     return CompanyState(
         version=current.version,
         profile=current.profile,
@@ -166,6 +156,14 @@ def state_of(conn: Connection, org: str, current: Configuration) -> CompanyState
 class PgCompanies:
     def __init__(self, db: Database):
         self.db = db
+
+    def launch(
+        self, scope: Scope, environment: str, change: LaunchChange | None = None
+    ) -> LaunchStatus:
+        with self.db.transaction() as conn:
+            if change is not None:
+                return save_review(conn, scope, environment, change)
+            return launch_status(conn, scope, environment, write=False)
 
     def state(self, scope: Scope) -> CompanyState:
         with self.db.transaction() as conn:

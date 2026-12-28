@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react"
+import { useRef, useState, type CSSProperties, type RefObject } from "react"
 import { Check, Download, History, ImagePlus, Paintbrush, RotateCcw, Save, Upload } from "lucide-react"
 import { api, download } from "./api"
 import { BrandMark } from "./Brand"
@@ -71,13 +71,6 @@ export function CompanyEditor({ setup, apply, run, dirty, team }: Props) {
     setBrand({ ...brand, ...patch })
     touch()
   }
-  useEffect(() => {
-    const protect = (event: BeforeUnloadEvent) => {
-      if (dirty.current) event.preventDefault()
-    }
-    window.addEventListener("beforeunload", protect)
-    return () => window.removeEventListener("beforeunload", protect)
-  }, [dirty])
   const restore = (data: Configuration) => {
     edit(data.profile.organization)
     setSites(data.profile.organization.domains.join("\n"))

@@ -77,6 +77,17 @@ def grant(conn: Connection, org: str, email: str, role: str | None, by: Scope | 
             AND stage IN ('requested','confirm_stock','confirmed')""",
             (org, actor),
         )
+    conn.execute(
+        """UPDATE launch_reviews SET
+        recovery=recovery AND operations IS DISTINCT FROM %(actor)s,
+        disputes=disputes AND support IS DISTINCT FROM %(actor)s AND withdrawal IS DISTINCT FROM %(actor)s,
+        visits=visits AND support IS DISTINCT FROM %(actor)s,
+        operations=nullif(operations,%(actor)s),support=nullif(support,%(actor)s),
+        withdrawal=nullif(withdrawal,%(actor)s),version=version+1,updated_at=now()
+        WHERE org=%(org)s AND %(actor)s IN (operations,support,withdrawal)
+        AND EXISTS(SELECT 1 FROM org_roles WHERE org=%(org)s AND actor=%(actor)s AND role IS DISTINCT FROM %(role)s)""",
+        {"actor": actor, "org": org, "role": role},
+    )
     if role is None:
         conn.execute("DELETE FROM org_roles WHERE org=%s AND actor=%s", (org, actor))
     else:
