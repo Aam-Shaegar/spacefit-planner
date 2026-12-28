@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
@@ -53,16 +53,36 @@ def process(
 
 
 def wait_ready(
-    child: subprocess.Popen[bytes], url: str, expected: tuple[int, ...] = (200,)
+    child: subprocess.Popen[bytes],
+    url: str,
+    expected: tuple[int, ...] = (200,),
+    *,
+    service: str,
 ) -> None:
-    until = time.monotonic() + 30
+    limit = 120
+    start = time.monotonic()
+    reported = False
+    last = "нет ответа"
     with httpx.Client(timeout=1, trust_env=False) as client:
-        while child.poll() is None and time.monotonic() < until:
-            with suppress(httpx.HTTPError):
-                if client.get(url).status_code in expected:
+        while True:
+            status = child.poll()
+            if status is not None:
+                raise RuntimeError(f"{service} завершил работу при запуске, код {status}")
+            elapsed = time.monotonic() - start
+            if elapsed >= limit:
+                raise RuntimeError(f"{service} не готов за {limit} с. Последняя проверка — {last}")
+            if elapsed >= 10 and not reported:
+                print(f"Ожидаю запуск службы {service} до {limit} с.", file=sys.stderr, flush=True)
+                reported = True
+            try:
+                code = client.get(url).status_code
+            except httpx.HTTPError as error:
+                last = type(error).__name__
+            else:
+                if code in expected:
                     return
-            time.sleep(0.08)
-    raise RuntimeError(f"Сервис не готов, код завершения {child.poll()}")
+                last = f"HTTP {code}"
+            time.sleep(0.5 if reported else 0.08)
 
 
 @contextmanager
@@ -138,7 +158,7 @@ def storage(root: Path, port: int = 0) -> Iterator[dict[str, str]]:
         "ERROR",
         env={"RCLONE_AUTH_KEY": f'"{access},{secret}"'},
     ) as child:
-        wait_ready(child, settings["SPACEFIT_S3_ENDPOINT"] + "/", (403, 400, 401))
+        wait_ready(child, settings["SPACEFIT_S3_ENDPOINT"] + "/", (403, 400, 401), service="S3")
         yield settings
 
 
@@ -156,5 +176,5 @@ def api(
         env=env,
         cwd=cwd,
     ) as child:
-        wait_ready(child, env["SPACEFIT_ORIGIN"] + "/health/ready")
+        wait_ready(child, env["SPACEFIT_ORIGIN"] + "/health/ready", service="API")
         yield child

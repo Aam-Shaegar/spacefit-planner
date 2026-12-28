@@ -1,8 +1,11 @@
 import os
 from hashlib import sha256
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
+from scripts import local
 from scripts.fetch_tools import fetch, verified
 from scripts.lab import OWNER, initialize, mailbox
 from spacefit.adapters.mail import SmtpMail
@@ -60,3 +63,61 @@ def test_prepare_can_be_repeated_without_extra_accounts(schema):
             assert not conn.execute("SELECT 1 FROM sessions").fetchone()
     finally:
         db.close()
+
+
+@pytest.fixture
+def startup_clock(monkeypatch):
+    state = SimpleNamespace(seconds=0.0, status=None, calls=0)
+
+    def advance(duration):
+        state.seconds += duration
+
+    monkeypatch.setattr(
+        local, "time", SimpleNamespace(monotonic=lambda: state.seconds, sleep=advance)
+    )
+    state.poll = lambda: state.status
+    return state
+
+
+def test_slow_boot_waits_for_ready_after_initial_refusal(startup_clock, monkeypatch, capsys):
+    def get(client, url):
+        startup_clock.calls += 1
+        if startup_clock.calls == 1:
+            raise httpx.ConnectError("unavailable")
+        return httpx.Response(200 if startup_clock.seconds >= 31 else 503)
+
+    monkeypatch.setattr(httpx.Client, "get", get)
+    local.wait_ready(startup_clock, "http://127.0.0.1/health/ready", service="API")
+    assert 31 <= startup_clock.seconds < 32
+    assert capsys.readouterr().err.count("API") == 1
+
+
+def test_readiness_distinguishes_exit_before_first_probe(startup_clock, monkeypatch):
+    startup_clock.status = 7
+    monkeypatch.setattr(httpx.Client, "get", lambda *args: pytest.fail("Процесс уже остановлен"))
+    with pytest.raises(RuntimeError, match="API.*код 7"):
+        local.wait_ready(startup_clock, "http://127.0.0.1/", service="API")
+    assert startup_clock.seconds == 0
+
+
+@pytest.mark.parametrize("reply, detail", [(503, "HTTP 503"), (None, "ConnectTimeout")])
+def test_readiness_timeout_explains_last_failure_without_payload(
+    startup_clock, monkeypatch, capsys, reply, detail
+):
+    def get(client, url):
+        if reply is None:
+            raise httpx.ConnectTimeout("private message")
+        return httpx.Response(reply, text="private message")
+
+    monkeypatch.setattr(httpx.Client, "get", get)
+    with pytest.raises(RuntimeError, match="API.*120 с.*" + detail) as timeout:
+        local.wait_ready(startup_clock, "http://127.0.0.1/private", service="API")
+    assert 120 <= startup_clock.seconds < 121
+    assert "private" not in str(timeout.value) + capsys.readouterr().err
+
+
+def test_storage_denies_anonymous_read_when_ready(startup_clock, monkeypatch, capsys):
+    monkeypatch.setattr(httpx.Client, "get", lambda *args: httpx.Response(403))
+    local.wait_ready(startup_clock, "http://127.0.0.1/", (401, 403), service="S3")
+    assert startup_clock.seconds == 0
+    assert not capsys.readouterr().err

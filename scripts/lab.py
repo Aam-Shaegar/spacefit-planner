@@ -161,7 +161,7 @@ def recognition(
                     },
                 )
             )
-            wait_ready(child, url + "/health/ready")
+            wait_ready(child, url + "/health/ready", service=f"распознавание {version}")
             prefix = "SPACEFIT_ML_" if i == 0 else "SPACEFIT_ML_CANDIDATE_"
             settings[prefix + "URL"] = url
             settings[prefix + "VERSION"] = version
