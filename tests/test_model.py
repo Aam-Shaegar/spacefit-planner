@@ -27,7 +27,7 @@ def test_sf01_and_sf02_section_is_not_the_entire_route():
             section.needs_measurement(passage().width_mm),
         ) == expected
     with pytest.raises(ValidationError):
-        first.items[0].depth_mm = 1100
+        first.items[0].__setattr__("depth_mm", 1100)
     with pytest.raises(ValidationError):
         first.replace_item(changed, first.id)
 

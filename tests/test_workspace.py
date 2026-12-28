@@ -1,6 +1,5 @@
 import io
 import os
-import re
 
 import httpx
 import pyotp
@@ -133,7 +132,7 @@ def test_mail_login_and_viewer_role(mailbox, live):
     def login(browser, address):
         browser.post("/api/v1/session").raise_for_status()
         assert browser.post("/api/v1/auth/email", json={"email": address}).status_code == 202
-        token = re.search(r"#login=([\w-]+)", mailbox.messages[-1])[1]
+        token = mailbox.login_token()
         response = (
             browser.post("/api/v1/auth/verify", json={"token": token}).raise_for_status().json()
         )
@@ -168,6 +167,7 @@ def test_second_factor_single_use(db):
     factor = TotpVerifier({"north/" + actor: secret})
     assert factor.verify("north", actor, pyotp.TOTP(secret).at(300), 300)
     account.elevate("session", 10)
-    assert identity.resolve("session").elevated
+    elevated = identity.resolve("session")
+    assert elevated is not None and elevated.elevated
     with pytest.raises(Forbidden):
         account.elevate("session", 10)

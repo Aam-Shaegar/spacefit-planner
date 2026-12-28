@@ -100,7 +100,7 @@ def test_closures_and_new_settings_invalidate_stale_form(inbox):
     when = times["times"][5]
     day = datetime.fromisoformat(when).astimezone(ZoneInfo(times["timeZone"])).date()
     change = request_from(client.get(SETUP).json())
-    for patch in (
+    invalid_settings: tuple[dict[str, object], ...] = (
         {"opens": 611},
         {"closes": 600},
         {"weekdays": []},
@@ -108,7 +108,8 @@ def test_closures_and_new_settings_invalidate_stale_form(inbox):
         {"daysAhead": 0},
         {"noticeMinutes": 9},
         {"internal": "yes"},
-    ):
+    )
+    for patch in invalid_settings:
         experience = change["profile"]["experience"]
         original = experience["booking"]
         experience["booking"] = {**original, **patch}

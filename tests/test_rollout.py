@@ -349,6 +349,7 @@ def test_assignment_changes_container_without_moving_control_points(vision_model
             if reference is None:
                 reference = pixels
             assert np.array_equal(reference, pixels)
+    assert reference is not None
     result = predict(np.rot90(reference), vision_model[2])
     measurements = Measurements.model_validate(
         {

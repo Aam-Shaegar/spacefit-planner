@@ -1,4 +1,3 @@
-import re
 from secrets import token_urlsafe
 
 import pytest
@@ -67,7 +66,7 @@ def test_open_search_reclaimed_by_verified_owner_without_new_operation(live):
     scope, query, identifier = submit(db, guest, "manual")
     queue = PgQueue(db)
     old = queue.claim(("search",))
-    assert old.scope == scope
+    assert old is not None and old.scope == scope
     account = verify(db, guest)
     assert {p.id for p in account.projects} == {owner.projects[0].id, scope.project}
     assert all(p.expires_at is None for p in account.projects)
@@ -121,7 +120,7 @@ def test_local_draft_keeps_guest_project_but_does_not_upload_contents(mailbox, l
     guest = client.post("/api/v1/session").raise_for_status().json()
     response = client.post("/api/v1/auth/email", json={"email": EMAIL, "keepDraft": True})
     assert response.status_code == 202
-    link = re.search(r"#login=([\w-]+)", mailbox.messages[-1])[1]
+    link = mailbox.login_token()
     result = client.post("/api/v1/auth/verify", json={"token": link}).raise_for_status().json()
     assert {p["id"] for p in result["projects"]} == {
         owner.projects[0].id,

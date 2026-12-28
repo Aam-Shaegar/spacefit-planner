@@ -83,7 +83,7 @@ def test_layer_dependencies():
             tree = ast.parse(path.read_text())
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom):
-                    assert node.level == 0, path
+                    assert node.level == 0 and node.module is not None, path
                     names = [node.module]
                 elif isinstance(node, ast.Import):
                     names = [alias.name for alias in node.names]

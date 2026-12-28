@@ -1,5 +1,6 @@
 import hmac
 import json
+import re
 import socket
 from contextlib import contextmanager
 from email import message_from_bytes, policy
@@ -117,6 +118,18 @@ class Mailbox:
     def __init__(self):
         self.messages = []
         self.subjects = []
+
+    def login_token(self) -> str:
+        assert self.messages, "Письмо для входа не пришло"
+        match = re.search(r"#login=([\w-]+)", self.messages[-1])
+        assert match is not None, "В письме нет ссылки для входа"
+        return match[1]
+
+    def contact_code(self) -> str:
+        assert self.messages, "Письмо для подтверждения не пришло"
+        match = re.search(r"Код ([0-9]{6})", self.messages[-1])
+        assert match is not None, "В письме нет кода подтверждения"
+        return match[1]
 
     async def handle_DATA(self, server, session, envelope):
         message = message_from_bytes(envelope.content, policy=policy.default)

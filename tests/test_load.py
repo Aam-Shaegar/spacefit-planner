@@ -14,7 +14,7 @@ from spacefit.worker import Worker
 
 
 def test_percentile_boundary_counts_19_not_18_or_mean():
-    results = [{"client": i, "firstMs": 5000} for i in range(20)]
+    results = [{"client": i, "firstMs": 5000.0} for i in range(20)]
     results[0]["firstMs"] = 5000.001
     assert evaluate(results)["passed"]
     results[1]["firstMs"] = 5000.001
@@ -49,9 +49,9 @@ def test_sf10_workers_rotate_after_first_card_and_keep_snapshot(schema):
             assert progress.results[0].status == "verified"
         with db.transaction() as conn:
             conn.execute("UPDATE units SET status='sold' WHERE type_id='p18'")
-            assert conn.execute("SELECT max(attempt) n FROM jobs").fetchone()["n"] == 0
+            assert conn.execute("SELECT max(attempt) n FROM jobs").fetchone() == {"n": 0}
         lost = queue.claim(("search",), 0)
-        assert lost.id == requests[0][1]
+        assert lost is not None and lost.id == requests[0][1]
         for _ in range(60):
             if not worker.once(("search",)):
                 break
@@ -61,7 +61,7 @@ def test_sf10_workers_rotate_after_first_card_and_keep_snapshot(schema):
             assert report.state == "complete" and len(report.results) == 23
             assert not any(row.plan_revision == "p18-4" for row in report.results)
         with db.transaction() as conn:
-            assert conn.execute("SELECT count(*) n FROM layouts").fetchone()["n"] == 48
-            assert conn.execute("SELECT max(attempt) n FROM jobs").fetchone()["n"] == 2
+            assert conn.execute("SELECT count(*) n FROM layouts").fetchone() == {"n": 48}
+            assert conn.execute("SELECT max(attempt) n FROM jobs").fetchone() == {"n": 2}
     finally:
         db.close()

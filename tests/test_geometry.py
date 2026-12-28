@@ -137,13 +137,14 @@ def test_rotate_use_area(angle, zone):
 def test_bent_path_is_continuous_and_not_a_chord():
     plan = room_plan()
     obstacle = Polygon([(1800, 0), (2700, 0), (2700, 1950), (1800, 1950)])
-    corridor = Corridor.build(plan, *plan.doors, [obstacle], [])
+    entrance, balcony = plan.doors
+    corridor = Corridor.build(plan, entrance, balcony, [obstacle], [])
     path = corridor.path(800, 25)
     assert len(path) > 2
     assert LineString(path).distance(obstacle) >= 425
     assert corridor.maximum(25) >= 800
     barrier = Polygon([(1850, 0), (2600, 0), (2600, 3400), (1850, 3400)])
-    closed = Corridor.build(plan, *plan.doors, [barrier], [])
+    closed = Corridor.build(plan, entrance, balcony, [barrier], [])
     assert closed.maximum(0) == 0 and not closed.path(100, 0)
 
 
@@ -154,11 +155,12 @@ def test_rooms_need_a_connecting_door():
         id="b", name="Зал", outline=((2100, 0), (4500, 0), (4500, 3400), (2100, 3400), (2100, 0))
     )
     split = change(base, rooms=(left, right), windows=())
-    closed = Corridor.build(split, *base.doors, [], [])
+    entrance, balcony = base.doors
+    closed = Corridor.build(split, entrance, balcony, [], [])
     assert closed.maximum(0) == 0
     short = Door(id="middle", start=(2100, 1000), end=(2100, 1825), swing=0)
     connected = change(split, doors=(*base.doors, short))
-    passage_area = Corridor.build(connected, *base.doors, [], [])
+    passage_area = Corridor.build(connected, entrance, balcony, [], [])
     assert (passage_area.maximum(0), passage_area.maximum(25)) == (825, 775)
 
 
@@ -178,6 +180,7 @@ def test_square_corner_is_not_a_proof_for_a_round_turn():
     base = room_plan(5000, 4500)
     one = Polygon([(1000, 0), (2100, 0), (2100, 1500), (1000, 1500)])
     two = Polygon([(2750, 2150), (5000, 2150), (5000, 4500), (2750, 4500)])
-    corridor = Corridor.build(base, *base.doors, [one, two], [])
+    entrance, balcony = base.doors
+    corridor = Corridor.build(base, entrance, balcony, [one, two], [])
     assert corridor.connected(400) is None
     assert corridor.connected(400, optimistic=True) is not None

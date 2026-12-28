@@ -67,7 +67,8 @@ def test_sf04_two_bindings_and_axis_conflict():
         assert estimate.calibration is None
     bindings = {"h": Binding(line_id="A", unit="m")}
     accepted = ScaleCalibrator().fit(controls(1000, choices=bindings), result)
-    assert accepted.status == "ready" and accepted.tolerance_mm > 0
+    assert accepted.status == "ready"
+    assert accepted.tolerance_mm is not None and accepted.tolerance_mm > 0
     plan = proposal(result, accepted, "v1", "image/png")
     assert plan.rooms[0].outline[0] == (0, 3400)
     assert plan.doors[0].start == (0, 900) and plan.doors[0].end == (0, 2100)
@@ -82,7 +83,9 @@ def test_uncertainty_and_empty_contour():
     rough = Measurements(
         marks=tuple(m.model_copy(update={"endpoint_px": 1.5}) for m in inputs.marks)
     )
-    assert calibrator.fit(rough).tolerance_mm > calibrator.fit(inputs).tolerance_mm
+    rough_mm = calibrator.fit(rough).tolerance_mm
+    baseline_mm = calibrator.fit(inputs).tolerance_mm
+    assert rough_mm is not None and baseline_mm is not None and rough_mm > baseline_mm
     empty = response().model_copy(update={"rooms": (), "labels": ()})
     assert calibrator.fit(inputs, empty).status == "needs_measurement"
     with pytest.raises(ValidationError):

@@ -149,9 +149,9 @@ def serve(
                 PgPlanRepository(db).append(scope, plan, None, asset_id="drawing", page=0)
                 print("plan", flush=True)
             if command.strip() == "login":
-                print(re.search(r"#login=([\w-]+)", mail.messages[-1])[1], flush=True)
+                print(mail.login_token(), flush=True)
             if command.strip() == "contact":
-                print(re.search(r"Код ([0-9]{6})", mail.messages[-1])[1], flush=True)
+                print(mail.contact_code(), flush=True)
             if re.fullmatch(r"factor [A-Z2-7]{32}", command.strip()):
                 if time.time() % 30 > 27:
                     time.sleep(30.1 - time.time() % 30)

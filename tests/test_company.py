@@ -120,9 +120,9 @@ def test_company_rejects_bad_inputs_and_unavailable_profiles(operator):
         body = request_from(initial)
         body["profile"]["experience"]["brand"][key] = value
         assert client.put(SETUP, json=body).status_code == 422, (key, value)
-    for key, value in [("items", []), ("widthMm", 0), ("widthMm", True)]:
+    for key, invalid in [("items", []), ("widthMm", 0), ("widthMm", True)]:
         body = request_from(initial)
-        body["profile"]["experience"]["defaults"][key] = value
+        body["profile"]["experience"]["defaults"][key] = invalid
         assert client.put(SETUP, json=body).status_code == 422
     for channel in ("payment", "crm"):
         body = request_from(initial)
@@ -221,12 +221,13 @@ def test_preview_style_validates_without_applying_or_sharing(operator):
     assert result["brand"]["title"] == "Окна" and result["brand"]["logo"] is None
     assert result["image"] and result["image"] != body["image"]
     assert client.get(SETUP).json() == initial
-    for extra in (
+    invalid_fields: tuple[dict[str, object], ...] = (
         {"version": 2},
         {"channels": {}},
         {"image": "invalid-data"},
         {"brand": {"logo": "a" * 64}},
-    ):
+    )
+    for extra in invalid_fields:
         assert client.post(path, json={**body, **extra}).status_code == 422
 
 

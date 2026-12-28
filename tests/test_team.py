@@ -1,4 +1,3 @@
-import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from secrets import token_urlsafe
@@ -32,7 +31,7 @@ def login(settings, mailbox, email=EMAIL):
     with httpx.Client(base_url=settings.origin, trust_env=False) as user:
         user.post(SESSION).raise_for_status()
         user.post(API + "/auth/email", json={"email": email}).raise_for_status()
-        token = re.search(r"#login=([\w-]+)", mailbox.messages[-1])[1]
+        token = mailbox.login_token()
         profile = user.post(API + "/auth/verify", json={"token": token}).raise_for_status().json()
         yield user, profile
 

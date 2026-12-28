@@ -12,6 +12,7 @@ from spacefit.domain.views import SessionInfo
 
 def decode(data: str) -> str:
     qr = cv2.imdecode(np.frombuffer(base64.b64decode(data), np.uint8), 0)
+    assert qr is not None
     assert qr.shape[0] == qr.shape[1] and qr.shape[0] % 6 == 0
     assert np.all(qr[:24] == 255) and np.all(qr[-24:] == 255)
     assert np.all(qr[:, :24] == 255) and np.all(qr[:, -24:] == 255)

@@ -59,7 +59,7 @@ def test_prepare_can_be_repeated_without_extra_accounts(schema):
             assert conn.execute("SELECT actor,role FROM org_roles").fetchall() == [
                 {"actor": actor, "role": "admin"}
             ]
-            assert conn.execute("SELECT count(*) AS n FROM units").fetchone()["n"] == 8
+            assert conn.execute("SELECT count(*) AS n FROM units").fetchone() == {"n": 8}
             assert not conn.execute("SELECT 1 FROM sessions").fetchone()
     finally:
         db.close()

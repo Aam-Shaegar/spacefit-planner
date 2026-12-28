@@ -37,10 +37,13 @@ def test_profile_can_trust_a_customer_authority_without_disabling_identity_check
         dsn = conninfo_to_dict(settings["SPACEFIT_DATABASE_URL"])
         assert dsn["sslmode"] == "verify-full"
         assert dsn["sslrootcert"] == "/run/secrets/authority"
-    calls = []
-    monkeypatch.setattr(
-        "scripts.company_stack.execute", lambda *args, **kwargs: calls.append(args) or ""
-    )
+    calls: list[tuple[str, ...]] = []
+
+    def record(*args: str, **kwargs: object) -> str:
+        calls.append(args)
+        return ""
+
+    monkeypatch.setattr("scripts.company_stack.execute", record)
     Stack(app, home / app.org, "demo").compose("config", "--quiet")
     assert "deploy/authority.yaml" in calls[0]
     installed = directory / "authority.pem"

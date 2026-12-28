@@ -221,27 +221,23 @@ def test_fresh_public_schema_restore_revokes_access_and_refuses_in_place(tmp_pat
         PgRecovery(dsn).restore(path, snapshot, False)
         assert migrate(dsn) == []
         with closing(Database(dsn)) as db, db.transaction() as conn:
-            assert conn.execute("SELECT revoked_at FROM handoffs WHERE id='pending'").fetchone()[
-                "revoked_at"
-            ]
+            pending = conn.execute("SELECT revoked_at FROM handoffs WHERE id='pending'").fetchone()
+            assert pending is not None and pending["revoked_at"]
             assert not conn.execute(
                 "SELECT 1 FROM sessions UNION SELECT 1 FROM challenges UNION SELECT 1 FROM staff_invites"
             ).fetchone()
             version = conn.execute(
                 "SELECT body FROM plan_revisions WHERE org='north' AND id='p17-4'"
             ).fetchone()
-            assert version["body"]["id"] == "p17-4"
+            assert version is not None and version["body"]["id"] == "p17-4"
             assert snapshot.counts["launch_reviews"] == 1
             assert conn.execute(
                 "SELECT version,stock OR visits OR recovery OR disputes AS checked FROM launch_reviews WHERE org='north'"
             ).fetchone() == {"version": 2, "checked": False}
             assert snapshot.counts["visit_notices"] == 2
-            assert (
-                conn.execute(
-                    "SELECT count(*) AS n FROM visit_notices WHERE state='skipped' AND lease IS NULL"
-                ).fetchone()["n"]
-                == 2
-            )
+            assert conn.execute(
+                "SELECT count(*) AS n FROM visit_notices WHERE state='skipped' AND lease IS NULL"
+            ).fetchone() == {"n": 2}
 
 
 def test_recovery_rejects_mixed_modes_before_handling_any_files(tmp_path):

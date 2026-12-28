@@ -168,9 +168,11 @@ def test_only_approved_org_paused_and_reopened_with_no_old_grants(operator):
     assert client.get(REQUESTS).status_code == 401
     assert client.post("/api/v1/session").status_code == 404
     assert client.post("/api/v1/shared", json=token).status_code == 404
-    assert identity.resolve(other_token).org == "other"
+    other_session = identity.resolve(other_token)
+    assert other_session is not None and other_session.org == "other"
     assert not queue.claim(("resync",))
-    assert queue.claim(("purge",)).scope == SCOPE
+    purge = queue.claim(("purge",))
+    assert purge is not None and purge.scope == SCOPE
     assert run(settings, "resume", "--id", "move").returncode
     resumed = run(settings, "resume", "--id", "stop")
     assert resumed.returncode == 0, resumed.stderr
@@ -178,7 +180,8 @@ def test_only_approved_org_paused_and_reopened_with_no_old_grants(operator):
     assert client.post("/api/v1/shared", json=token).status_code == 404
     assert client.get(REQUESTS).status_code == 401
     assert client.post("/api/v1/session").json()["actor"] != "operator"
-    assert queue.claim(("resync",)).scope == SCOPE
+    resync = queue.claim(("resync",))
+    assert resync is not None and resync.scope == SCOPE
     with db.transaction() as conn:
         assert conn.execute("SELECT stopped_at FROM trials").fetchone()["stopped_at"]
         assert conn.execute("SELECT revoked_at FROM handoffs WHERE id='move'").fetchone()[

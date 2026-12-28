@@ -32,15 +32,16 @@ def kit(tmp_path, monkeypatch):
     data.write_bytes(b"checked fixture")
     arch = "arm64"
     monkeypatch.setattr(bundle, "engine", lambda: Engine(arch, "29.1.3", "5.0.1"))
+    images: dict[str, dict[str, object]] = {}
     report = {
         "build": revision(),
         "commit": "a" * 40,
         "sha256": sha256(data.read_bytes()).hexdigest(),
-        "images": {},
+        "images": images,
         "distinctLayers": 5,
     }
     for name in ("api", "web", "train", "ml"):
-        report["images"][name] = {
+        images[name] = {
             "tag": f"spacefit-{name}:bundle-{report['build']}-{arch}",
             "architecture": arch,
             "configuration": sha256(name.encode()).hexdigest(),
@@ -54,15 +55,17 @@ def kit(tmp_path, monkeypatch):
             "applicationFiles": 3,
         }
     manifest = tmp_path / "images.json"
-    local = {}
+    local: dict[str, str] = {}
     events = []
     monkeypatch.setattr(bundle, "resolve", lambda ref: local.get(ref, ""))
 
     def load(archive):
         assert archive.read() == data.read_bytes()
         events.append("load")
-        for record in report["images"].values():
-            local[record["tag"]] = "sha256:" + record["identifiers"][-1]
+        for record in images.values():
+            tag, identifiers = record["tag"], record["identifiers"]
+            assert isinstance(tag, str) and isinstance(identifiers, list)
+            local[tag] = "sha256:" + identifiers[-1]
 
     def tag(*parts, **opts):
         assert parts[:2] == ("image", "tag")

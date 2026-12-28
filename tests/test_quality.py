@@ -51,11 +51,14 @@ def test_one_sided_exact_binomial_count_and_empty_limit():
     assert upper_limit(0, 0) is None
     assert upper_limit(3, 3) == 1
     assert upper_limit(0, 300) == pytest.approx(1 - 0.05 ** (1 / 300))
-    assert upper_limit(1, 300) > 0.01
-    assert upper_limit(1, 472) > 0.01
-    assert upper_limit(1, 473) <= 0.01
+    for sample_size in (300, 472):
+        above = upper_limit(1, sample_size)
+        assert above is not None and above > 0.01
+    at_target = upper_limit(1, 473)
+    assert at_target is not None and at_target <= 0.01
     assert upper_limit(20, 600) == pytest.approx(0.04806990980646)
-    assert 0.5 < upper_limit(2500, 5000) < 0.52
+    large_sample = upper_limit(2500, 5000)
+    assert large_sample is not None and 0.5 < large_sample < 0.52
     with pytest.raises(ValueError):
         upper_limit(11, 10)
 
@@ -92,14 +95,15 @@ def test_only_independent_measurements_and_no_unchecked_confirmations():
     for key in ("group", "input", "reference"):
         with pytest.raises(ValidationError):
             batch([case(0), case(1, **{key: case(0)[key]})])
-    for changed in (
+    invalid_cases: tuple[dict[str, object], ...] = (
         {"confirmed": None},
         {"confirmed": True, "status": "unresolved"},
         {"confirmed": True, "suitable": False},
         {"hidden": [case(1)["hidden"][0]] * 2},
         {"hidden": []},
         {"reference": "a-file-without-digest"},
-    ):
+    )
+    for changed in invalid_cases:
         with pytest.raises(ValidationError):
             batch([case(42, **changed)])
 
@@ -114,7 +118,8 @@ def test_exact_boundaries_require_all_metrics_on_same_source():
     assert not evaluate(batch(samples))[0].passed
     for i in range(40):
         samples[i]["proposed"] = []
-    assert evaluate(batch(samples))[0].opening_f1 < 0.95
+    opening_f1 = evaluate(batch(samples))[0].opening_f1
+    assert opening_f1 is not None and opening_f1 < 0.95
     assert not evaluate(batch([case(i, suitable=False, valid=False) for i in range(300)]))[0].passed
 
 

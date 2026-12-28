@@ -65,6 +65,7 @@ def test_lease_age_route_mask_drift_and_retry(operator):
         item = enqueue(conn, OPERATOR.model_copy(update={"project": "gone"}), "purge", {})
     queue = PgQueue(db)
     lost = queue.claim(("purge",))
+    assert lost is not None
     queue.fail(lost, "StorageOffline", False)
     initial = client.get(MONITOR).raise_for_status().json()
     assert "unpublished-layout" not in json.dumps(initial) and "operator@" not in json.dumps(
@@ -86,12 +87,14 @@ def test_lease_age_route_mask_drift_and_retry(operator):
     retry = ADMIN + "/incidents/" + item + "/retry"
     assert client.post(retry).status_code == 204
     assert client.post(retry).status_code == 409
-    assert queue.claim(("purge",)).id == item
+    retry_job = queue.claim(("purge",))
+    assert retry_job is not None and retry_job.id == item
     worker = Worker(db, settings)
     assert worker.once(("search",))
     assert client.get(url).json()["state"] == "complete"
     dashboard = Monitor.model_validate(client.get(MONITOR).json())
-    assert dashboard.searches.answered == 1 and dashboard.searches.p95_ms >= 0
+    assert dashboard.searches.answered == 1
+    assert dashboard.searches.p95_ms is not None and dashboard.searches.p95_ms >= 0
     assert not dashboard.incidents
     stats = ModelStats(
         source="photo",

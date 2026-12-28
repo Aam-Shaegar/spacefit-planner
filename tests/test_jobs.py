@@ -15,6 +15,7 @@ def test_reclaim_expired_lease(db, scope):
         key = enqueue(conn, scope, "extract", {"page": 1})
     original = queue.claim(("extract",), 0)
     restored = queue.claim(("extract",))
+    assert original is not None and restored is not None
     assert original.id == restored.id == key
     assert restored.attempt == 2 and original.lease != restored.lease
     assert queue.claim(("extract",)) is None
@@ -37,7 +38,7 @@ def test_expiry_revokes_access_and_queues_purge(db, scope):
     queue = PgQueue(db)
     assert queue.claim(("extract",)) is None
     purge = queue.claim(("purge",))
-    assert purge.scope == scope
+    assert purge is not None and purge.scope == scope
     with db.transaction() as conn, pytest.raises(Missing):
         access(conn, scope)
     queue.fail(purge, "S3Unavailable", False)
@@ -59,6 +60,7 @@ def test_late_files_cannot_survive_deletion_or_overwrite_winner(db, scope):
         enqueue(conn, scope, "extract", {})
     stale = queue.claim(("export",), 0)
     active = queue.claim(("export",))
+    assert stale is not None and active is not None
     output = []
     with pytest.raises(Conflict):
         queue.complete(stale, {"bytes": 1}, publish=lambda: output.append("stale"))
@@ -73,6 +75,7 @@ def test_late_files_cannot_survive_deletion_or_overwrite_winner(db, scope):
         enqueue(conn, scope, "export", {"layoutId": "later"})
     pdf = queue.claim(("export",))
     scan = queue.claim(("extract",))
+    assert pdf is not None and scan is not None
     PgProjects(db).delete(scope)
     with pytest.raises(Missing):
         queue.complete(pdf, {"bytes": 6}, publish=lambda: output.append("deleted"))

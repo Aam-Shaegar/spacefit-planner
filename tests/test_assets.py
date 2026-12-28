@@ -112,6 +112,7 @@ def test_deletion_clears_project_prefix_and_derived_images(db, scope, s3):
         assets.lookup(scope, asset.id)
     queue = PgQueue(db)
     job = queue.claim(("purge",))
+    assert job is not None
     assert item == job.id
     s3.purge(job.scope)
     queue.complete(job)

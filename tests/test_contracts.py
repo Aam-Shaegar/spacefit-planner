@@ -83,20 +83,18 @@ def test_wrong_type_in_document(tmp_path):
 
 
 def test_compatible_extension_and_rejected_changes():
-    base = {
-        "properties": {"widthMm": {"type": "integer"}, "title": {"type": "string"}},
-        "required": ["widthMm"],
-    }
-    change = {**base, "properties": {**base["properties"], "notes": {"type": "string"}}}
+    properties = {"widthMm": {"type": "integer"}, "title": {"type": "string"}}
+    base = {"properties": properties, "required": ["widthMm"]}
+    change = {**base, "properties": {**properties, "notes": {"type": "string"}}}
     require_compatible(base, change)
     for invalid in (
         {"properties": {"widthMm": {"type": "integer"}}, "required": ["widthMm"]},
         {**base, "required": []},
         {**change, "required": ["widthMm", "notes"]},
-        {**base, "properties": {**base["properties"], "widthMm": {"type": "number"}}},
+        {**base, "properties": {**properties, "widthMm": {"type": "number"}}},
         {
             **base,
-            "properties": {**base["properties"], "widthMm": {"type": "integer", "minimum": 2}},
+            "properties": {**properties, "widthMm": {"type": "integer", "minimum": 2}},
         },
     ):
         with pytest.raises(ValueError):

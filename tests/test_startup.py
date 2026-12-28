@@ -160,7 +160,8 @@ def test_new_demo_invite_replaces_lost_or_expired_local_copy(tmp_path, monkeypat
                 stack.root / "first.json",
                 {"email": stack.app.admin, "expires": remaining, "code": "expired"},
             )
-        assert company.demo_invite(stack, {"activated": False, "pending": True})["code"] == "new"
+        invitation = company.demo_invite(stack, {"activated": False, "pending": True})
+        assert invitation is not None and invitation["code"] == "new"
     assert company.demo_invite(stack, {"activated": True, "pending": False}) is None
 
 

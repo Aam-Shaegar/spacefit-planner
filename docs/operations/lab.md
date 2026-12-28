@@ -46,7 +46,7 @@ python scripts/guard.py index
 python scripts/guard.py history
 ruff check .
 ruff format --check .
-python -m mypy spacefit recognition training scripts
+python -m mypy spacefit recognition training scripts tests
 python -m scripts.lab test
 (cd web && npx playwright install chromium)
 python -m scripts.lab browser

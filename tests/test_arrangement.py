@@ -45,6 +45,7 @@ def recheck(problem):
     engine = PlacementService(CpSatSolver(), PolygonValidator())
     result = engine.solve(problem, 1.25)
     assert result.status == Status.VERIFIED, (result.status, result.violations)
+    assert result.clearance_mm is not None
     assert result.clearance_mm.lower_bound >= problem.route.width_mm
     track = LineString(result.trajectory)
     for position in result.positions:
@@ -189,6 +190,7 @@ def test_largest_checked_shortfall_is_kept_for_measurement():
     problem = request_for(room_plan(), kit.replace_item(sofa, "kit-12"))
     answer = PlacementService(Alternatives(), PolygonValidator()).solve(problem, 1)
     assert answer.status == Status.MEASURE
+    assert answer.clearance_mm is not None
     assert answer.clearance_mm.lower_bound == 849
     assert answer.positions[0].y == 51
 

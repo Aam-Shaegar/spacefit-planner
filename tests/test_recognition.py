@@ -50,7 +50,8 @@ def test_comma_wall_and_openings(vision_model, partition):
     assert len(result.rooms) == 1 + partition
     assert len(result.transitions) == int(partition)
     assert match(example.truth, result) == len(example.truth) == len(result.openings)
-    assert hidden_error(example, result) <= 0.01
+    error = hidden_error(example, result)
+    assert error is not None and error <= 0.01
     duplicate = result.openings[0].model_copy(update={"id": "duplicate"})
     duplicated = result.model_copy(update={"openings": result.openings + (duplicate,)})
     assert match(example.truth, duplicated) == len(example.truth)

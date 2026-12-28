@@ -167,7 +167,7 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
                     ),
                 )
             permissions.revoke_handoff(scope, "unused")
-            body = []
+            body: list[dict[str, dict[str, int]]] = []
 
             def capture(rows):
                 body.extend(json.loads(row) for row in rows)
@@ -225,10 +225,10 @@ def test_runtime_cannot_change_schema_or_journal_and_reader_cannot_see_contacts(
                 ],
             ),
         ):
-            with psycopg.connect(connection, autocommit=True) as conn:
+            with psycopg.connect(connection, autocommit=True) as restricted:
                 for query in statements:
                     with pytest.raises(InsufficientPrivilege):
-                        conn.execute(query)
+                        restricted.execute(query)
 
 
 @pytest.mark.integration

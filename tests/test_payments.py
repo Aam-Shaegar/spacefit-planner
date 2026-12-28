@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from hashlib import sha256
 from uuid import uuid4
 
@@ -180,6 +181,7 @@ def test_comparison_reserve_success_failed_retry_and_erase(store):
     assert status["credits"] == 0 and status["reserved"] == 1 and len(status["entries"]) == 1
     queue = PgQueue(db)
     job = queue.claim(("search",))
+    assert job is not None
     queue.fail(job, "TechnicalError", False)
     assert client.get(BALANCE).json()["credits"] == 1
     assert submit(client, query, operation).status_code == 202
@@ -242,18 +244,21 @@ def test_organization_plan_quota_shadow_technical_failure_and_statement(store):
     assert client.get(path).json()["reserved"] == 1
     with pytest.raises(BadInput):
         vision.start(scope, request, assignment, None, "second")
-    queue.fail(queue.claim(("extract",)), "Unavailable", False)
+    failed = queue.claim(("extract",))
+    assert failed is not None
+    queue.fail(failed, "Unavailable", False)
     assert client.get(path).json()["reserved"] == 0
     assert vision.start(scope, request, assignment, "two", "operation")
     for _ in range(2):
         job = queue.claim(("extract",))
-        published = []
+        assert job is not None
+        published: list[str] = []
         vision.finish(
             job,
             "f" * 64,
             17,
             {"openings": 2},
-            lambda ids=published, identifier=job.id: ids.append(identifier),
+            partial(published.append, job.id),
         )
         assert published == [job.id]
         queue.complete(job)

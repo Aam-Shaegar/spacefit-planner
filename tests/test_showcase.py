@@ -31,14 +31,13 @@ def test_showcase_never_changes_regular_demo_or_invites_a_guest(tmp_path, monkey
     assert demo == read_profile(tmp_path, "river")
     monkeypatch.setattr(company, "deploy", lambda *a, **k: {})
     monkeypatch.setattr(company, "open_demo", lambda *a: pytest.fail("Вход сотрудника"))
-    calls = []
-    monkeypatch.setattr(
-        company.Stack,
-        "showcase",
-        lambda stack: (
-            calls.append(stack.app.project) or {"status": "created", "published": 3, "available": 9}
-        ),
-    )
+    calls: list[str] = []
+
+    def publish(stack):
+        calls.append(stack.app.project)
+        return {"status": "created", "published": 3, "available": 9}
+
+    monkeypatch.setattr(company.Stack, "showcase", publish)
     monkeypatch.setattr(company.webbrowser, "open", lambda address: calls.append(address))
     monkeypatch.setattr(sys, "argv", [*args, "--no-open"])
     company.main()
